@@ -41,4 +41,4 @@ export async function reportDevice(): Promise<void> {
 }
 
 /** Moving between screens. main.ts fills these in. */
-export const go = { project: (_id: string): void => {}, projects: (): void => {}, full: async (_on: boolean): Promise<void> => {} };
+export const go = { project: (_id: string): void => {}, projects: (_starting?: boolean): void => {}, full: async (_on: boolean): Promise<void> => {} };

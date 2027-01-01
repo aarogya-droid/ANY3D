@@ -132,6 +132,7 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 #name:not([readonly]):hover { background: var(--field); }
 #folder { color: var(--soft); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #to-projects { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 2px; background: transparent; color: var(--accent); }
+#start-new { display: flex; align-items: center; gap: 4px; flex: none; min-height: 32px; padding: 0 10px 0 8px; border-radius: 9px; }
 #verdict { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 8px; background: transparent; white-space: nowrap; }
 #get, #price { min-height: 36px; border-radius: 9px; }
 .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
@@ -154,7 +155,7 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 
 /* The card in the chat: the model and two buttons */
 :root[data-mode="inline"] #editor { display: flex; flex-direction: column; gap: 10px; }
-:root[data-mode="inline"] #editor > :is(#bar, #tree, #tabs), :root[data-mode="inline"] :is(#to-projects, #get, #price, #looks) { display: none; }
+:root[data-mode="inline"] #editor > :is(#bar, #tree, #tabs), :root[data-mode="inline"] :is(#to-projects, #start-new, #get, #price, #looks) { display: none; }
 :root[data-mode="inline"] #editor:not([data-panel="files"]) #side { display: none; }
 :root[data-mode="inline"] #name { padding-left: 0; font-size: 16px; }
 :root[data-mode="inline"] #verdict { cursor: default; }
@@ -243,7 +244,7 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 
 @media (max-width: 559px) {
   #folder { display: none; }
-  :root[data-mode="fullscreen"] #to-projects span, :root[data-mode="fullscreen"] #verdict span { display: none; }
+  :root[data-mode="fullscreen"] :is(#to-projects, #start-new) span, :root[data-mode="fullscreen"] #verdict span { display: none; }
 }
 /* The side panel in Claude: settings go two in a row, so most tools fit without scrolling */
 @media (min-width: 560px) and (max-width: 859px) {

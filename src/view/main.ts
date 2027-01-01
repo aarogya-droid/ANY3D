@@ -15,7 +15,7 @@ function show(screen: "editor" | "projects"): void {
 }
 
 go.project = (id) => { live.leave(); editor.forget(); show("editor"); void editor.open({ model_id: id }); };
-go.projects = () => { live.leave(); show("projects"); void openProjects(""); };
+go.projects = (starting) => { live.leave(); show("projects"); void openProjects("", starting); };
 go.full = async (on) => {
   const { mode } = await app.requestDisplayMode({ mode: on ? "fullscreen" : "inline" });
   applyContext({ displayMode: mode });
