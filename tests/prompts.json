@@ -1,0 +1,22 @@
+[
+  { "name": "headphones", "words": "a cool holder for my headphones" },
+  { "name": "phone-stand", "words": "a stand for my phone on my desk" },
+  { "name": "cable-tidy", "words": "something to keep my charging cables from falling behind the desk" },
+  { "name": "dice-box", "words": "a little box with a lid for my dice" },
+  { "name": "soap-dish", "words": "a soap dish where the water can drain out" },
+  { "name": "backpack-hook", "words": "a wall hook strong enough for my school backpack" },
+  { "name": "dog-sign", "words": "a name sign for my dog Biscuit" },
+  { "name": "plant-pot", "words": "a tiny pot for a succulent, with a saucer under it" },
+  { "name": "castle-pencils", "words": "a pencil holder that looks like a castle tower" },
+  { "name": "toothbrushes", "words": "a holder for 3 toothbrushes" },
+  { "name": "key-holder", "words": "somewhere to hang my keys by the front door" },
+  { "name": "game-stand", "words": "a stand for my handheld game console so I can play while it charges" },
+  { "name": "bag-clip", "words": "a clip to keep a bag of chips closed" },
+  { "name": "cup-holder", "words": "a cup holder that clips onto the edge of my desk. the desk top is 25 mm thick" },
+  { "name": "cat-bookmark", "words": "a bookmark with a cat on top" },
+  { "name": "napkin-holder", "words": "a napkin holder for the dinner table" },
+  { "name": "lantern", "words": "a little lantern for a battery tea light" },
+  { "name": "screw-trays", "words": "small trays that stack, for sorting screws" },
+  { "name": "drawer-knob", "words": "a new knob for my drawer. it screws on with a 4 mm screw from inside" },
+  { "name": "cookie-cutter", "words": "a star shaped cookie cutter" }
+]

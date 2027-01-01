@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "types": ["node", "@cloudflare/workers-types"]
+  },
+  "include": [".", "../server/wasm.d.ts"]
+}

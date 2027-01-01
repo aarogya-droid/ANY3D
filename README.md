@@ -1,0 +1,55 @@
+# Idea to Door
+
+Describe an object to Baldwin and get a 3D-printable model. Turn it around, change it by talking or by hand, see what printing it would cost, and download the file.
+
+Baldwin is the helper inside Idea to Door. It runs on your own Claude.
+
+## Add it to Claude
+
+You need the Claude desktop app, signed in. The free plan is fine.
+
+1. Download `idea-to-door.mcpb` from this page's **Releases**.
+2. In the Claude desktop app, open **Settings**, then **Extensions** (under *Desktop app*).
+3. Drag the file onto that page and choose **Install**.
+4. Start a new chat and say what you want, such as "make me a stand for my phone".
+
+Use a chat without a folder attached, or the 3D view won't show. Each design uses your own Claude usage.
+
+## What you can do
+
+- **Change it:** say what you want different, tap a part and say it, or use the tools in the 3D view.
+- **Check it:** every design is checked for printing, and Baldwin fixes what it finds.
+- **Price:** the **Price** button shows what [Slant 3D](https://www.slant3d.com) would charge to print it, before shipping. Nothing can be ordered here.
+- **Download:** 3MF or STL, to print yourself or send to any print shop.
+
+## What stays on your computer
+
+Your projects and saved files are in a folder called **Idea to Door** in your user folder. There are no accounts.
+
+Two things leave your computer, both only when you ask:
+
+- Getting a price sends the print file to Slant 3D.
+- Answering the "how likely would you order" question may send your number and the price to the maker of this app. The app tells you when it does.
+
+What you type in the chat goes to Claude, as in any chat.
+
+## About printing
+
+The app won't give you a file that fails its checks: it must be a closed solid, in one piece, able to stand on the print bed, and small enough to fit it. No software can promise that every print comes out, because printers and plastics differ. For something that has to fit exactly, print a small test first.
+
+## Other AI apps
+
+Any app that can run a local MCP server can use it. With Node 22.18 or newer:
+
+```
+git clone <this repository>
+cd <its folder>
+npm install
+npm run build
+```
+
+Then give your app the command `node <full path to>/src/local/start.ts`. Apps that can show MCP Apps get the 3D view. Others get pictures, and the `save_files` tool writes the print files to your folder.
+
+## For developers
+
+`npm run demo` runs it with a practice chat, `npm test` runs the tests, and `npm run pack` builds `out/idea-to-door.mcpb`. [CLAUDE.md](CLAUDE.md) explains how the code fits together.

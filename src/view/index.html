@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Idea to Door</title>
+</head>
+<body>
+<main id="editor">
+  <header id="top">
+    <button id="to-projects" type="button"></button>
+    <input id="name" type="text" value="Shaping your idea" aria-label="Project name" maxlength="60" autocomplete="off" readonly>
+    <span id="folder"></span>
+    <button id="verdict" type="button" hidden></button>
+    <button id="price" type="button" hidden>Price</button>
+    <button id="get" type="button" class="main" hidden>Download</button>
+    <button id="resize" type="button" class="icon" hidden></button>
+  </header>
+  <nav id="bar" aria-label="Tools"></nav>
+  <aside id="tree" aria-label="Parts and steps"></aside>
+  <section id="stage" aria-label="Model">
+    <canvas id="canvas" hidden></canvas>
+    <img id="still" alt="" hidden>
+    <div id="cover"></div>
+    <div id="looks" role="group" aria-label="View from">
+      <button id="look-top" type="button">Top</button><button id="look-front" type="button">Front</button><button id="look-right" type="button">Right</button><button id="look-home" type="button">Reset</button>
+    </div>
+  </section>
+  <div id="tabs" role="group" aria-label="Panels">
+    <button id="tab-edit" type="button" aria-pressed="true">Edit</button><button id="tab-tree" type="button" aria-pressed="false">Parts and steps</button>
+  </div>
+  <aside id="side" aria-label="Settings"></aside>
+  <aside id="live" aria-label="What Baldwin is doing">
+    <header><h2 id="live-title" aria-live="polite"></h2><p id="live-now" class="soft"></p></header>
+    <p id="plan" hidden></p>
+    <div id="story"></div>
+    <div id="live-buttons"></div>
+  </aside>
+  <div id="card" hidden>
+    <p id="hint" aria-live="polite"></p>
+    <div class="pair"><button id="open-editor" type="button" class="main">Open the editor</button><button id="card-price" type="button">Price</button><button id="card-get" type="button">Download</button></div>
+  </div>
+</main>
+<main id="projects" hidden></main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
