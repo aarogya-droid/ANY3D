@@ -1,6 +1,6 @@
 // What printing would cost, and the one question we ask about it. Nothing can be ordered.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Built } from "../engine/engine.ts";
+import { join, type Built } from "../engine/engine.ts";
 import { toBase64, toStl } from "../engine/files.ts";
 import { ModelError } from "../engine/sandbox.ts";
 import type { Price } from "../view/shown.ts";
@@ -17,13 +17,15 @@ export async function priceOf(key: string, built: Built, shop = SHOP): Promise<P
   if (found) return found;
   if (built.result === "fail") throw new ModelError("This model can't be printed yet, so it has no price. The print check says why.");
   if (built.pieces.length > MOST_PIECES) throw new ModelError(`This has ${built.pieces.length} separate pieces. A price works for up to ${MOST_PIECES}.`);
-  const client = new Client({ name: "any3d", version: "0.3.1" });
+  const client = new Client({ name: "any3d", version: "0.3.2" });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(shop)));
     let quote: string | undefined, answer: any;
     for (const [i, piece] of built.pieces.entries()) {
       // Numbered, not named: the shop needs the shape, not what the person calls it.
-      const result = await client.callTool({ name: "quote_upload_part", arguments: { file_name: `part-${i + 1}.stl`, file_content: toBase64(toStl([piece.print])), material: "PLA", ...(quote && { quote_id: quote }) } });
+      // With its supports, as the downloaded file has them, so the price is for what would be sent.
+      const mesh = piece.extra ? join([piece.print, piece.extra.print]) : piece.print;
+      const result = await client.callTool({ name: "quote_upload_part", arguments: { file_name: `part-${i + 1}.stl`, file_content: toBase64(toStl([mesh])), material: "PLA", ...(quote && { quote_id: quote }) } });
       answer = result.structuredContent;
       if (result.isError || typeof answer?.set_price_usd !== "number" || answer.parts?.length !== i + 1) throw new Error(`No price: ${JSON.stringify(result.content).slice(0, 300)}`);
       quote = answer.quote_id;

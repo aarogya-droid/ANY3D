@@ -96,7 +96,7 @@ export class Engine {
       const shown: Mesh[] = [], fusedAs: { name: string; solid: Manifold }[] = [];
       const pieces = [...groups].map(([name, members]): Piece => {
         const fused = builder.keep(this.wasm.Manifold.union(members.map((i) => solids[i]!)));
-        if (fused.numTri() > MAX_TRIANGLES) throw new ModelError("The model is too detailed. Use fewer or simpler shapes.");
+        if (fused.numTri() > MAX_TRIANGLES) throw new ModelError(`The model is too detailed: a finished piece has ${fused.numTri()} triangles and the most is ${MAX_TRIANGLES}. Round shapes cost the most, so use box() for tiny details and have fewer balls, rods and rounded edges.`);
         shown.push(toMesh(fused, ownerOf));
         fusedAs.push({ name, solid: fused });
         const { pose, posed, ready, help, extra, place } = this.getReady(builder, fused), box = ready.boundingBox();

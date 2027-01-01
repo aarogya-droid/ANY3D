@@ -2,7 +2,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import type { Built } from "../src/engine/engine.ts";
+import { join, type Built } from "../src/engine/engine.ts";
+import { toStl } from "../src/engine/files.ts";
 import { nodeEngine } from "../src/engine/node.ts";
 import { priceOf, tellMaker } from "../src/server/price.ts";
 import { diceBox } from "./models.ts";
@@ -44,6 +45,14 @@ test("each printed piece is priced once, by number and never by name", async () 
   const before = received.length;
   expect(await priceOf("box:1", box, url)).toEqual(price);
   expect(received).toHaveLength(before);
+});
+
+test("supports are priced too, since the download has them", async () => {
+  const piece = box.pieces[0]!, held = { ...piece, extra: { print: piece.print, volume: 1 } as NonNullable<typeof piece.extra> };
+  received.length = 0; // The pretend shop counts parts from its first upload.
+  await priceOf("held:1", { ...box, pieces: [held] }, url);
+  const sent = Buffer.from((received[0] as unknown as { file_content: string }).file_content, "base64");
+  expect(sent.length).toBe(toStl([join([piece.print, piece.print])]).length);
 });
 
 test("a model that can't be printed is never sent", async () => {

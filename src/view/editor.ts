@@ -802,6 +802,8 @@ $("price").onclick = $("card-price").onclick = () => toggle("price");
 $("open-editor").onclick = () => void go.full(true);
 $("resize").onclick = () => void go.full(!isFull());
 $("to-projects").onclick = () => go.projects();
+$("start-new").onclick = () => go.projects(true);
+fill($("start-new"), icon(ICONS.more, 18), h("span", {}, "New"));
 fill($("to-projects"), icon(ICONS.back, 20), h("span", {}, "Projects"));
 $("verdict").onclick = () => { if (isFull() && active?.tool.id !== "check") start(toolNamed("check")); };
 for (const key of ["edit", "tree"] as const) $(`tab-${key}`).onclick = () => { if (tab !== key) appear($(key === "edit" ? "side" : "tree").children, 22); tab = key; drawTop(); };

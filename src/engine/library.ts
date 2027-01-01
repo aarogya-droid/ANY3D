@@ -143,6 +143,7 @@ export const LIBRARY_GUIDE = `Each part's code is the body of a JavaScript funct
 2D to 3D: .extrude(height, {edge, taper, twist}) goes up. .stand(thickness, {edge}) stands a side view upright: its x stays x, its y becomes z, centred on y. .spin(deg) turns a half outline (x = radius, y = height) around z.
 3D shapes: box(x, y, z, {round, edge}), cylinder(d, h, {d2, edge}), ball(d) centred on 0, rod([[x,y,z],...], d, {round}), hull(...), screwHole(d, depth, {head}) is a cutter going down from z = 0.
 3D edits: .move(x,y,z), .turn({x,y,z}), .flip("x"), .scale(s), .add(...), .cut(...), .overlap(...)
+Limits: 4000 shapes in the whole model, counting every shape, move, add and cut, and 150,000 triangles in each finished piece. In a detailed model, budget for this before writing: give cut() and add() many shapes at once, use box() for tiny details, and keep balls, rods and rounded edges for the places people will see.
 "round" is the corner radius seen from above. "edge" softens the top and bottom edges.
 
 For parts that look good and print well:

@@ -12,10 +12,11 @@ const pictures = new Map<string, string>();
 let fresh = true;
 const seen = new Set<string>();
 
-export async function openProjects(search?: string): Promise<void> {
+export async function openProjects(search?: string, start = false): Promise<void> {
   if (search !== undefined) find = search;
   menu = sure = null;
-  adding = renaming = starting = false;
+  adding = renaming = false;
+  starting = start;
   note = "";
   fresh = true;
   seen.clear();
@@ -124,7 +125,7 @@ async function feedback(): Promise<void> {
 function newDesign(): Child {
   const ask = async (idea: string) => { note = (await askClaude(`Make me ${idea}.`)) ? "Sent to Baldwin. Your design shows up in the chat." : `Type this in the chat: “Make me ${idea}.”`; starting = false; draw(); };
   return h("div", { class: "ideas" },
-    h("p", {}, "Tell Baldwin what you'd like, by typing or talking in the chat. Or try one of these:"),
+    h("p", {}, "Tell Baldwin what you'd like: type or talk in Claude's own chat box, beside this panel. Or try one of these:"),
     h("div", {}, ...IDEAS.map((idea) => button(idea.charAt(0).toUpperCase() + idea.slice(1), () => void ask(idea), { "data-key": idea }))),
     h("p", {}, "Rather build it yourself?"),
     button("Start with a plain block", () => void change(async () => { const { model_id } = await call<Shown>("start_project", { name: "My design", ...(folder !== null && { folder }) }); starting = false; go.project(model_id); }), { "data-key": "by-hand" }));
