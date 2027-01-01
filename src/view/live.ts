@@ -5,7 +5,7 @@ import { Bench, TAKES, type Act } from "./bench.ts";
 import * as editor from "./editor.ts";
 import { call, isFull } from "./host.ts";
 import type { Shown, WatchedPart } from "./shown.ts";
-import { $, button, fill, h, icon, ICONS, sized } from "./ui.ts";
+import { $, button, fill, h, icon, ICONS, pieceName, sized } from "./ui.ts";
 
 /**
  * Lets people watch Claude build. Claude's request comes in letter by letter. The server says which
@@ -356,7 +356,8 @@ function found({ pieces }: Shown): Verdict[] {
   }
   return [...all.values()].map((one) => ({ ...one, text: pieces.length > 1 && (one.result !== "pass" || one.helped) ? `${capital(listed(one.who))}: ${one.text}` : one.text }));
 }
-const listed = (names: string[]) => (names.length > 4 ? `${names.length} pieces` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]!);
+const listed = (pieces: string[]) => named(pieces.map((name) => small(pieceName(name))));
+const named = (names: string[]) => (names.length > 4 ? `${names.length} pieces` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]!);
 const places = ({ id, who }: Verdict) => who.map((name) => `${name}, ${id}`);
 const verdictLine = (one: Verdict) => h("li", { "data-result": one.result, "data-check": JSON.stringify(places(one)) }, icon(MARK[one.result], 18, 2), h("span", {}, one.text));
 

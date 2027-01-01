@@ -111,6 +111,7 @@ input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border: 0; bo
 .pad circle { fill: #ffffff; stroke: #000000; stroke-width: 1; cursor: grab; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 dt { color: var(--soft); }
+dd { text-align: right; }
 summary { min-height: 44px; display: flex; align-items: center; color: var(--soft); cursor: pointer; }
 summary::after { content: ""; width: 7px; height: 7px; margin-left: 8px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; rotate: 45deg; translate: 0 -2px; }
 details[open] > summary::after { rotate: 225deg; translate: 0 2px; }

@@ -52,6 +52,9 @@ export const ICONS = {
   good: "M5 12.500l4.500 4.500L19 7.500", care: "M12 6v7M12 17.500h.01", bad: "M7 7l10 10M17 7 7 17",
 };
 
+/** Parts without a piece of their own are printed as "main", or as no name at all in a price. People need a real name. */
+export const pieceName = (name: string) => { const known = !name || name === "main" ? "main piece" : name; return known.charAt(0).toUpperCase() + known.slice(1); };
+
 /** "34 mm", "15°", or just "5" for counts. */
 export const sized = (value: number | string, unit = "mm") => `${value}${unit === "mm" ? " mm" : unit}`;
 

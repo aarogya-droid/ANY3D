@@ -125,6 +125,29 @@ export class Edges {
     return face;
   }
 
+  /**
+   * Whether a spot is on a round surface. Those are made of many narrow flat strips next to each other,
+   * and one strip means nothing to people. The bend of a softened edge is narrower than the face it belongs to.
+   */
+  round(triangle: number): boolean {
+    const { owner } = this.surface, face = this.face(triangle), size = this.area(face);
+    for (const t of face) for (let i = t * 3; i < t * 3 + 3; i++) {
+      const next = this.across[i]!;
+      if (next < 0 || face.has(next) || (owner && owner[next] !== owner[t]) || dot(this.normals[t]!, this.normals[next]!) <= SHARP) continue;
+      if (this.area(this.face(next)) > size * 0.4) return true;
+    }
+    return false;
+  }
+
+  private area(face: Iterable<number>): number {
+    let sum = 0;
+    for (const t of face) {
+      const [a, b, c] = [0, 1, 2].map((k) => this.point(this.surface.triangles[t * 3 + k]!)) as [Vec3, Vec3, Vec3];
+      sum += length(cross(sub(b, a), sub(c, a))) / 2;
+    }
+    return sum;
+  }
+
   private along({ a, b }: Stretch, flipped: boolean): Vec3 {
     const way = unit(sub(this.point(b), this.point(a)));
     return flipped ? [-way[0], -way[1], -way[2]] : way;

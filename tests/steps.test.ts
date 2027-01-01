@@ -127,6 +127,16 @@ test("softens every edge around a face on the real models", () => {
   }
 });
 
+test("tells round surfaces from flat faces", () => {
+  const cone = "return cylinder(60, 50, { d2: 5 });";
+  for (const [code, sideIsRound] of [["return box(40, 30, 20);", false], ["return box(40, 30, 20, { round: 6, edge: 2 });", false], ["return cylinder(40, 20);", true], ["return cylinder(40, 20, { edge: 2 });", true], [cone, true]] as const) {
+    const { mesh } = engine.build({ name: "Test", sliders: {}, parts: [{ name: "shape", code }] }), edges = new Edges(mesh), all = Array.from({ length: mesh.triangles.length / 3 }, (_, t) => t);
+    const biggest = (fits: (n: Vec3) => boolean) => all.filter((t) => fits(edges.normal(t))).map((t) => ({ t, size: edges.face(t).size, tall: Math.max(...[0, 1, 2].map((k) => edges.point(mesh.triangles[t * 3 + k]!)[2])) - Math.min(...[0, 1, 2].map((k) => edges.point(mesh.triangles[t * 3 + k]!)[2])) })).sort((a, b) => b.tall - a.tall || b.size - a.size)[0]!.t;
+    expect(edges.round(biggest((n) => n[2] < -0.999))).toBe(false);
+    expect(edges.round(biggest((n) => code === cone ? n[2] > 0.3 && n[2] < 0.9 : Math.abs(n[0]) > 0.999 || (sideIsRound && Math.abs(n[2]) < 0.01)))).toBe(sideIsRound);
+  }
+});
+
 test("a face stops where a soft edge starts", () => {
   for (const code of ["return box(40, 30, 20);", "return box(40, 30, 20, { round: 6, edge: 2 });"]) {
     const { mesh } = engine.build({ name: "Test", sliders: {}, parts: [{ name: "block", code }] }), edges = new Edges(mesh);

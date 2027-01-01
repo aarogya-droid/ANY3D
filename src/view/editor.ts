@@ -9,7 +9,7 @@ import { holePreview, pathPreview, shapePreview, sheet, sketchPreview, spinPrevi
 import { ModelScene, type Direction, type Hit } from "./scene.ts";
 import type { FilePiece, Price, Shown, ShownPart } from "./shown.ts";
 import { defaults, GROUPS, makeStep, outlineOf, readStep, startOutline, stepIcon, toolNamed, TOOLS, type Control, type Group, type Tool, type Values } from "./tools.ts";
-import { $, appear, button, controlRow, fill, h, icon, iconButton, ICONS, sized, type Child } from "./ui.ts";
+import { $, appear, button, controlRow, fill, h, icon, iconButton, ICONS, pieceName, sized, type Child } from "./ui.ts";
 
 /** A tool that's open, with its settings and what has been tapped for it so far. */
 interface Active {
@@ -440,7 +440,7 @@ function drawExtras(): void {
   scene.select(chosen < 0 ? null : chosen);
   scene.hide(new Set([...hidden].map(indexOf)));
   if (!active) {
-    if (lastHit && isFull()) { if (lastHit.edge >= 0) scene.highlight(scene.edges.follow(lastHit.edge).stretches); else scene.face(scene.edges.face(lastHit.triangle)); }
+    if (lastHit && isFull()) { if (lastHit.edge >= 0) scene.highlight(scene.edges.follow(lastHit.edge).stretches); else if (!scene.edges.round(lastHit.triangle)) scene.face(scene.edges.face(lastHit.triangle)); }
     return;
   }
   const { tool, values, part: name, step, taps, points } = active, part = partNamed(name), at = indexOf(name), n = (key: string) => Number(values[key]);
@@ -642,7 +642,7 @@ function checkPanel(): Child[] {
   const { pieces, name, current } = shown!, problems = pieces.flatMap((piece) => piece.checks.filter((check) => check.result !== "pass")), held = hasSupports();
   const ask = async (words: string) => { note = (await askClaude(words)) ? "Sent to Baldwin. The new version shows up in the chat." : `Type this in the chat: “${words}”`; drawSide(); };
   return [title("Print check"), ...pieces.flatMap((piece) => [
-    pieces.length > 1 && h("h3", {}, capital(piece.name)),
+    pieces.length > 1 && h("h3", {}, pieceName(piece.name)),
     h("ul", { class: "checks" }, ...piece.checks.toSorted((a, b) => (a.helped ? 2 : ORDER[a.result]) - (b.helped ? 2 : ORDER[b.result])).map((check) => h("li", { "data-result": check.result }, icon(MARK[check.result], 18, 2), h("span", {}, check.text)))),
     piece.extra > 0 && piece.pose !== "standing as shown" && h("p", { class: "soft" }, `It's printed ${piece.pose}, so the supports point that way.`),
   ]),
@@ -656,7 +656,7 @@ function checkPanel(): Child[] {
 function weightPanel(): Child[] {
   const grams = (volume: number) => `${say(volume * PLA)} g`, { pieces } = shown!, all = pieces.reduce((sum, piece) => sum + piece.volume, 0), extra = pieces.reduce((sum, piece) => sum + piece.extra, 0);
   return [title("Weight"), h("p", { class: "big" }, grams(all)), h("p", { class: "soft" }, "That's in PLA, the most common printing plastic, printed solid. Most prints are partly hollow inside, so yours will usually be lighter."),
-    pieces.length > 1 && facts(pieces.map((piece) => [capital(piece.name), grams(piece.volume)])),
+    pieces.length > 1 && facts(pieces.map((piece) => [pieceName(piece.name), grams(piece.volume)])),
     extra > 0 && h("p", { class: "soft" }, `The supports take about ${grams(extra)} more. You throw those away.`)];
 }
 
@@ -672,7 +672,7 @@ function partPanel(): Child[] {
   }));
   if (!part) return [
     h("h2", {}, "Whole model"), h("p", { class: "soft" }, "Tap a part to change just that part, pick a tool, or tell Baldwin what you want."), note && message(), sizes,
-    h("h3", {}, "How big it is"), ...pieces.flatMap((piece) => [pieces.length > 1 && h("p", { class: "soft" }, capital(piece.name)), facts([["Printed size", `${piece.size.map(say).join(" × ")} mm`]])]),
+    h("h3", {}, "How big it is"), ...pieces.flatMap((piece) => [pieces.length > 1 && h("p", { class: "soft" }, pieceName(piece.name)), facts([["Printed size", `${piece.size.map(say).join(" × ")} mm`]])]),
   ];
   const color = (hex: string) => () => void change({ do: "part", part: part.name, color: hex });
   return [
@@ -723,7 +723,7 @@ function pricePanel(): Child[] {
     title("Price"),
     h("p", { class: "big" }, money(got.usd)),
     h("p", { class: "soft" }, `To print it${got.days ? `, made in ${got.days}` : ""}. Shipping is extra, often about $7 in the US.`),
-    got.pieces.length > 1 && facts(got.pieces.map((piece) => [capital(piece.name), money(piece.usd)])),
+    got.pieces.length > 1 && facts(got.pieces.map((piece) => [pieceName(piece.name), money(piece.usd)])),
     h("h3", {}, "How likely would you order at this price?"),
     h("div", { class: "scores", role: "group", "aria-label": "From 1 to 10" }, ...Array.from({ length: 10 }, (_, i) => button(String(i + 1), () => void rate(i + 1), { "aria-pressed": String(price.score === i + 1), "data-key": `score-${i + 1}` }))),
     h("p", { class: "soft" }, "1 means never, 10 means right away."),
