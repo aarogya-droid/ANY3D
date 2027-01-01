@@ -1,18 +1,24 @@
-import { askClaude, call, go, isFull, wordsOf } from "./host.ts";
+import { app, askClaude, call, go, isFull, wordsOf } from "./host.ts";
 import type { Project, ProjectList, Shown } from "./shown.ts";
-import { $, button, fill, h, icon, ICONS, type Child } from "./ui.ts";
+import { $, appear, button, fill, h, icon, ICONS, type Child } from "./ui.ts";
 
+const FEEDBACK = "https://github.com/aarogya-droid/ANY3D/issues/new";
 const IDEAS = ["a cool holder for my headphones", "a stand for my phone", "a name sign for my desk", "a box with a lid for dice", "something to keep my cables tidy"];
 
 let list: ProjectList = { folders: [], projects: [], total: 0 }, folder: string | null = null, find = "", note = "", loaded = false;
 let menu: string | null = null, sure: string | null = null, adding = false, renaming = false, starting = false;
 const pictures = new Map<string, string>();
+/** Set when the cards should come in one after another: a screen or folder was just opened. */
+let fresh = true;
+const seen = new Set<string>();
 
 export async function openProjects(search?: string): Promise<void> {
   if (search !== undefined) find = search;
   menu = sure = null;
   adding = renaming = starting = false;
   note = "";
+  fresh = true;
+  seen.clear();
   draw();
   await refresh();
 }
@@ -53,7 +59,7 @@ function draw(): void {
   const all = list.projects, shown = folder === null ? all : all.filter((project) => project.folder === folder);
   fill($("projects"),
     h("nav", { "aria-label": "Folders" },
-      h("p", { class: "brand" }, "Idea to Door"),
+      h("p", { class: "brand" }, "ANY3D"),
       place(null, "All projects", all.length),
       ...list.folders.map((name) => place(name, name, all.filter((project) => project.folder === name).length)),
       adding ? nameForm("Folder name", "", "Add", (name) => change(async () => { await call("change_folder", { name }); folder = name; })) : h("button", { type: "button", class: "folder new", "data-key": "new-folder", onClick: () => { adding = true; draw(); $("projects").querySelector<HTMLElement>(".naming input")?.focus(); } }, icon(ICONS.more, 20), h("span", {}, "New folder"))),
@@ -64,16 +70,18 @@ function draw(): void {
           button("Rename", () => { renaming = true; draw(); }, { "data-key": "rename-folder" }),
           button(sure === "folder" ? "Yes, remove it" : "Remove folder", () => { if (sure === "folder") void change(() => call("change_folder", { name: folder, remove: true })); else { sure = "folder"; draw(); } }, { "data-key": "remove-folder", class: sure === "folder" ? "danger" : "" })),
         h("label", { class: "find" }, icon(ICONS.find, 18), h("input", { type: "search", placeholder: "Search", "aria-label": "Search projects", value: find, "data-key": "find", onChange: search, onInput: searchSoon })),
-        h("button", { type: "button", class: "main", "data-key": "new", "aria-expanded": String(starting), onClick: () => { starting = !starting; draw(); } }, "New design")),
+        h("button", { type: "button", class: "main", "data-key": "new", "aria-expanded": String(starting), onClick: () => { starting = !starting; draw(); appear($("projects").querySelectorAll(".ideas")); } }, "New design")),
       sure === "folder" && h("p", { class: "soft" }, "The projects in it stay. They move to All projects."),
       note && h("p", { class: "note", role: "alert" }, note),
       starting && newDesign(),
       h("div", { class: "cards" }, ...shown.map(card)),
-      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Tell Baldwin what you'd like to make, or press New design.")));
+      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Tell Baldwin what you'd like to make, or press New design."),
+      h("p", { class: "feedback" }, button("Give feedback on GitHub", () => void feedback(), { "data-key": "feedback" }))));
+  if (fresh && loaded) { appear($("projects").querySelectorAll(".cards > article"), 45); fresh = false; }
 }
 
 const place = (name: string | null, label: string, count: number) => h("button", {
-  type: "button", class: "folder", "aria-pressed": String(folder === name), "data-key": `folder-${name ?? ""}`, onClick: () => { folder = name; menu = sure = null; renaming = false; draw(); },
+  type: "button", class: "folder", "aria-pressed": String(folder === name), "data-key": `folder-${name ?? ""}`, onClick: () => { fresh = folder !== name; folder = name; menu = sure = null; renaming = false; draw(); },
 }, icon(ICONS.folder, 20), h("span", {}, label), h("span", { class: "count" }, String(count)));
 
 /** A name and a button. Not a real form, because Claude's locked frame can block those. */
@@ -91,7 +99,7 @@ function card(project: Project): HTMLElement {
   const { id, name, result } = project, picture = pictures.get(id)?.split("|")[1], opened = menu === id;
   const where = [project.folder, day(project.when), result === "fail" && "not printable yet"].filter(Boolean).join(", ");
   return h("article", {},
-    h("button", { type: "button", class: "picture", "aria-label": `Open ${name}`, "data-key": `open-${id}`, onClick: () => go.project(id) }, picture && h("img", { src: `data:image/png;base64,${picture}`, alt: "" })),
+    h("button", { type: "button", class: "picture", "aria-label": `Open ${name}`, "data-key": `open-${id}`, onClick: () => go.project(id) }, picture && shownOnce(id, h("img", { src: `data:image/png;base64,${picture}`, alt: "" }))),
     h("div", { class: "about" }, h("div", {}, h("h2", {}, name), h("p", {}, where)),
       button(opened ? "Done" : "Change", () => { menu = opened ? null : id; sure = null; draw(); }, { "aria-expanded": String(opened), "aria-label": opened ? "Done" : `Change ${name}`, "data-key": `menu-${id}` })),
     opened && h("div", { class: "manage" },
@@ -99,6 +107,18 @@ function card(project: Project): HTMLElement {
       h("label", { class: "stack" }, h("span", {}, "Folder"), h("select", { "data-key": `move-${id}`, onChange: (event: Event) => void change(() => call("organize_project", { model_id: id, folder: (event.target as HTMLSelectElement).value })) },
         h("option", { value: "", selected: !project.folder }, "No folder"), ...list.folders.map((option) => h("option", { value: option, selected: option === project.folder }, option)))),
       button(sure === id ? "Yes, delete it for good" : "Delete", () => { if (sure === id) void change(() => call("delete_project", { model_id: id })); else { sure = id; draw(); } }, { class: sure === id ? "danger" : "", "data-key": `delete-${id}` })));
+}
+
+/** Fades a picture in the first time it appears. */
+function shownOnce(id: string, picture: HTMLImageElement): HTMLImageElement {
+  if (!seen.has(id)) picture.animate([{ opacity: 0 }, { opacity: 1 }], 400);
+  seen.add(id);
+  return picture;
+}
+
+async function feedback(): Promise<void> {
+  const { isError } = await app.openLink({ url: FEEDBACK });
+  if (isError) { note = `Copy this link into your browser: ${FEEDBACK}`; draw(); }
 }
 
 function newDesign(): Child {

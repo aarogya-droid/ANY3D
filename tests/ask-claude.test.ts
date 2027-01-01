@@ -21,7 +21,7 @@ test("Claude Code gets the words, only our tools, and nothing from the session i
   process.env.CLAUDE_CODE_TEST_SECRET = "x";
   const claude = standIn(`
     const { mcpServers } = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
-    say({ type: "result", is_error: true, result: JSON.stringify({ words, args, inherited: Object.keys(process.env).filter((name) => /^(CLAUDE|ANTHROPIC)/.test(name)), sent: mcpServers["idea-to-door"].headers.Authorization }) });`);
+    say({ type: "result", is_error: true, result: JSON.stringify({ words, args, inherited: Object.keys(process.env).filter((name) => /^(CLAUDE|ANTHROPIC)/.test(name)), sent: mcpServers["any3d"].headers.Authorization }) });`);
   const [news] = await ask(claude, "--version & a shelf \"for\" plants", "0a1b2c3d-0000-4000-8000-000000000000");
   const { words, args, inherited, sent } = JSON.parse((news as any).text);
   delete process.env.CLAUDE_CODE_TEST_SECRET;
@@ -43,10 +43,10 @@ test("it can tell whether someone is signed in, and says when Claude Code stops 
 });
 
 test("Claude Code's messages become what the page shows", () => {
-  const read = reader(), init = { type: "system", subtype: "init", session_id: "s1", mcp_servers: [{ name: "idea-to-door", status: "connected" }] };
+  const read = reader(), init = { type: "system", subtype: "init", session_id: "s1", mcp_servers: [{ name: "any3d", status: "connected" }] };
   const event = (event: unknown) => read({ type: "stream_event", event });
   expect(read(init)).toEqual([{ type: "chat", id: "s1" }]);
-  expect(event({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "mcp__idea-to-door__make_model" } })).toEqual([{ type: "tool", id: "t1", name: "make_model" }]);
+  expect(event({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "mcp__any3d__make_model" } })).toEqual([{ type: "tool", id: "t1", name: "make_model" }]);
   expect(event({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"name":' } })).toEqual([{ type: "input", id: "t1", json: '{"name":' }]);
   expect(read({ type: "assistant", message: { content: [{ type: "thinking" }, { type: "tool_use", id: "t1", name: "x", input: { name: "Shelf" } }] } })).toEqual([{ type: "ready", id: "t1", input: { name: "Shelf" } }]);
   expect(read({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "ok" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] }] } }))
@@ -66,7 +66,7 @@ test("Claude Code's messages become what the page shows", () => {
   signedOut({ type: "assistant", error: "authentication_failed", message: { content: [{ type: "text", text: "Not logged in · Please run /login" }] } });
   expect(signedOut({ type: "result", subtype: "success", is_error: true, result: "Not logged in · Please run /login" })).toMatchObject([{ why: "signed out" }]);
   expect(reader()({ type: "result", is_error: true, result: "You've hit your limit · resets 3pm" })).toMatchObject([{ why: "limit" }]);
-  expect(reader()({ ...init, mcp_servers: [{ name: "idea-to-door", status: "failed" }] })).toMatchObject([{ type: "chat" }, { type: "problem" }]);
+  expect(reader()({ ...init, mcp_servers: [{ name: "any3d", status: "failed" }] })).toMatchObject([{ type: "chat" }, { type: "problem" }]);
 });
 
 test("a tool call can be read while it's still being written", () => {

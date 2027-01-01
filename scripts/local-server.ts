@@ -6,7 +6,7 @@ import { unstable_dev, type Unstable_DevWorker } from "wrangler";
  * Keep `state` a short path: Windows can't open the database files if the full path is too long.
  */
 export async function startLocal(state: string, port?: number): Promise<{ origin: string; stop: () => Promise<void> }> {
-  const migrated = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "idea-to-door", "--local", "--persist-to", state], {
+  const migrated = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "any3d", "--local", "--persist-to", state], {
     env: { ...process.env, CI: "1", WRANGLER_HIDE_BANNER: "true", WRANGLER_SEND_METRICS: "false" },
     encoding: "utf8",
   });

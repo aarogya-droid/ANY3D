@@ -17,6 +17,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return made;
 }
 
+/** Quick to start and soft to stop. */
+export const EASE = "cubic-bezier(0.22, 0.9, 0.3, 1)";
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Lets new things slide into place, one after another. Only for what really is new, or each redraw would flicker. */
+export function appear(things: Iterable<Element>, gap = 0): void {
+  if (calm()) return;
+  [...things].forEach((thing, i) => thing.animate([{ opacity: 0, translate: "0 10px" }, { opacity: 1, translate: "0 0" }], { duration: 300, delay: Math.min(i, 11) * gap, easing: EASE, fill: "backwards" }));
+}
+
 /** Swaps what's inside, but keeps the keyboard and the scroll position where they were. */
 export function fill(box: HTMLElement, ...children: Child[]): void {
   const focused = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined, { scrollTop } = box;

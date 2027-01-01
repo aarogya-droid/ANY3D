@@ -1,14 +1,14 @@
-# Idea to Door
+# ANY3D
 
-Describe an object to Baldwin and get a 3D-printable model. Turn it around, change it by talking or by hand, see what printing it would cost, and download the file.
+**3D print anything, anywhere.** Describe an object to Baldwin and get a 3D-printable model. Turn it around, change it by talking or by hand, see what printing it would cost, and download the file.
 
-Baldwin is the helper inside Idea to Door. It runs on your own Claude.
+Baldwin is the helper inside ANY3D. It runs on your own Claude.
 
 ## Add it to Claude
 
 You need the Claude desktop app, signed in. The free plan is fine.
 
-1. Download `idea-to-door.mcpb` from this page's **Releases**.
+1. Download `ANY3D.mcpb` from this page's **Releases**.
 2. In the Claude desktop app, open **Settings**, then **Extensions** (under *Desktop app*).
 3. Drag the file onto that page and choose **Install**.
 4. Start a new chat and say what you want, such as "make me a stand for my phone".
@@ -24,7 +24,7 @@ Use a chat without a folder attached, or the 3D view won't show. Each design use
 
 ## What stays on your computer
 
-Your projects and saved files are in a folder called **Idea to Door** in your user folder. There are no accounts.
+Your projects and saved files are in a folder called **ANY3D** in your user folder. There are no accounts.
 
 Two things leave your computer, both only when you ask:
 
@@ -52,4 +52,8 @@ Then give your app the command `node <full path to>/src/local/start.ts`. Apps th
 
 ## For developers
 
-`npm run demo` runs it with a practice chat, `npm test` runs the tests, and `npm run pack` builds `out/idea-to-door.mcpb`. [CLAUDE.md](CLAUDE.md) explains how the code fits together.
+`npm run demo` runs it with a practice chat, `npm test` runs the tests, and `npm run pack` builds `out/ANY3D.mcpb`. [CLAUDE.md](CLAUDE.md) explains how the code fits together.
+
+## Feedback
+
+Something broke, or you want something new? [Open an issue](https://github.com/aarogya-droid/ANY3D/issues/new) and say what you asked for and what happened.

@@ -6,7 +6,7 @@ export function continuePage(app: ConsentDescription, handle: string): string {
   const who = app.clientDomain
     ? `<strong>${escape(app.clientName)}</strong>, from ${escape(app.clientDomain)}, wants to connect.`
     : `An app calling itself <strong>${escape(app.clientName)}</strong> wants to connect.`;
-  return page("Connect Idea to Door", `
+  return page("Connect ANY3D", `
 <h1>Turn ideas into real things</h1>
 <p>Describe something to Baldwin, get a 3D model, change it, and download it for printing. You don't need an account.</p>
 <h2>What we keep</h2>

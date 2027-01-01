@@ -41,7 +41,7 @@ const claudeCode = new ClaudeCode(`${server.origin}/mcp`, freshToken, process.en
 async function answer(path: string, body: string): Promise<unknown> {
   if (path === "/models") return models;
   if (path === "/claude") return claudeCode.status();
-  if (path === "/view") return (await claude.readResource({ uri: "ui://idea-to-door/model.html" })).contents[0];
+  if (path === "/view") return (await claude.readResource({ uri: "ui://any3d/model.html" })).contents[0];
   if (path === "/call") return claude.callTool(JSON.parse(body));
   throw new Error(`Nothing at ${path}`);
 }

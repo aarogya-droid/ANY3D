@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Idea to Door is an MCP server with an interactive view (an "MCP App"). It is shared from GitHub and runs on each person's own computer as a Claude desktop extension; the same server can also run online on Cloudflare. People add it to their own Claude, describe an object, and get a 3D-printable model they can change by talking or by hand in an editor beside the chat, check, download and keep in folders. [PLAN.md](PLAN.md) has the build steps, the reasons behind choices, and what is still unproven. The owner approves each step before the next one starts.
+ANY3D is an MCP server with an interactive view (an "MCP App"). It is shared from GitHub and runs on each person's own computer as a Claude desktop extension; the same server can also run online on Cloudflare. People add it to their own Claude, describe an object, and get a 3D-printable model they can change by talking or by hand in an editor beside the chat, check, download and keep in folders. [PLAN.md](PLAN.md) has the build steps, the reasons behind choices, and what is still unproven. The owner approves each step before the next one starts.
 
 ## Commands
 
@@ -10,7 +10,7 @@ Idea to Door is an MCP server with an interactive view (an "MCP App"). It is sha
 |---|---|
 | `npm run demo` | The whole product without going online: real server, real sign-in, and a practice chat that stands in for the Claude app at http://127.0.0.1:5199. It picks up changes in `src` by itself and keeps its projects, so wait a few seconds and reload the page. It has once stopped noticing them: saving any file in `src/view` rebuilds everything. Only changes in `scripts/*.ts` need a restart, which empties its projects. Don't run `npm run build` next to it: two builds at once fail and the demo hangs |
 | `npm test` | All tests |
-| `npm run pack` | Builds `out/idea-to-door.mcpb`, the file people install in the Claude desktop app. `ITD_SERVER=<unpacked>/src/local/start.js npx vitest run tests/local.test.ts` tests what is inside it |
+| `npm run pack` | Builds `out/ANY3D.mcpb`, the file people install in the Claude desktop app. `ITD_SERVER=<unpacked>/src/local/start.js npx vitest run tests/local.test.ts` tests what is inside it |
 | `npx vitest run tests/checks.test.ts -t "thin walls"` | One test |
 | `npx vitest run tests/exam-practice.test.ts tests/exam-surprise.test.ts` | The critic's exam: 108 designs with known answers |
 | `npm run types` | Type-checks the three TypeScript projects. There is no linter |

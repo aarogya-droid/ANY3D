@@ -19,7 +19,7 @@ import { folderName, modelId, Part, plan, projectName, Slider, sliderName, Steps
 import * as store from "./store.ts";
 import { addViewTools } from "./view-tools.ts";
 
-const VIEW = "ui://idea-to-door/model.html";
+const VIEW = "ui://any3d/model.html";
 
 const MAKE = `Makes a 3D-printable model from named parts, checks it, saves it as a project, and shows it to the person in a 3D editor. Use it when someone wants a physical object, even from a vague idea.
 
@@ -56,7 +56,7 @@ export const say = (text: string, more: Partial<Result> = {}): Result => ({ cont
 const tell = (text: string, data: Record<string, unknown>): Result => say(text, { structuredContent: { report: text, ...data } });
 
 export function makeServer(env: Env, person: string, origin: string): McpServer {
-  const server = new McpServer({ name: "idea-to-door", title: "Idea to Door", version: "0.2.0" });
+  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.0" });
   const forClaude = { ui: { resourceUri: VIEW } };
 
   registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => ({

@@ -4,12 +4,14 @@ import { app, go, host, isFull } from "./host.ts";
 import * as live from "./live.ts";
 import { openProjects } from "./projects.ts";
 import "./style.css";
-import { $ } from "./ui.ts";
+import { $, appear } from "./ui.ts";
 
 /** Ties Claude's messages to the two screens: one model, or the list of projects. */
 function show(screen: "editor" | "projects"): void {
+  const arriving = $(screen).hidden;
   $("editor").hidden = screen !== "editor";
   $("projects").hidden = screen !== "projects";
+  if (arriving) appear([$(screen)]);
 }
 
 go.project = (id) => { live.leave(); editor.forget(); show("editor"); void editor.open({ model_id: id }); };

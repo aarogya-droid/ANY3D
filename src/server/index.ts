@@ -41,7 +41,7 @@ function provider(origin: string): OAuthProvider<Env> {
       clientRegistrationEndpoint: "/oauth/register",
       clientIdMetadataDocumentEnabled: true,
       scopesSupported: ["models"],
-      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: "Idea to Door" },
+      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: "ANY3D" },
       // Someone who comes back after a long break should still find their designs.
       refreshTokenTTL: YEAR,
     });

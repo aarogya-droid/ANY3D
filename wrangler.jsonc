@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "idea-to-door",
+  "name": "any3d",
   "main": "src/server/index.ts",
   // Builds the 3D view first, so the server never ships an old one.
   "build": { "command": "node node_modules/vite/bin/vite.js build --logLevel warn", "watch_dir": "src/view" },
@@ -11,7 +11,7 @@
   // Keeping names adds work every time a small function is created, which made pictures 6x slower.
   "keep_names": false,
   // No IDs here on purpose: Cloudflare creates both on the first deploy.
-  "d1_databases": [{ "binding": "DB", "database_name": "idea-to-door", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "any3d", "migrations_dir": "migrations" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   // New sign-ins per internet address. The address is only counted, never stored.
   "ratelimits": [{ "name": "SIGNUPS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],

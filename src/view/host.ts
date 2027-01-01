@@ -1,7 +1,7 @@
 import { App, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 
 /** The connection to Claude, shared by every screen. */
-export const app = new App({ name: "idea-to-door", version: "0.2.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
+export const app = new App({ name: "any3d", version: "0.3.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
 export const host: { context: McpUiHostContext } = { context: {} };
 export const isFull = () => host.context.displayMode === "fullscreen";
 export const can = () => app.getHostCapabilities();

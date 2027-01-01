@@ -1,6 +1,6 @@
 {
-  "name": "idea-to-door",
-  "version": "0.2.0",
+  "name": "any3d",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -41,6 +41,6 @@
     "demo": "node scripts/fake-claude.ts",
     "build": "vite build",
     "pack": "node scripts/pack.ts",
-    "deploy": "wrangler deploy && wrangler d1 migrations apply idea-to-door --remote"
+    "deploy": "wrangler deploy && wrangler d1 migrations apply any3d --remote"
   }
 }

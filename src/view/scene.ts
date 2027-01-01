@@ -1,6 +1,6 @@
 import {
   BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, GridHelper, Group, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, NeutralToneMapping, Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Points, PointsMaterial, Raycaster, Scene, ShaderMaterial, ShadowMaterial, Sprite, SpriteMaterial,
+  MeshStandardMaterial, NeutralToneMapping, Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Points, PointsMaterial, Quaternion, Raycaster, Scene, ShaderMaterial, ShadowMaterial, Sprite, SpriteMaterial,
   Vector2, Vector3, WebGLRenderer, type Material,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -21,6 +21,9 @@ const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(
 
 /** What someone tapped. `edge` is the edge right next to the tap, or -1. */
 export interface Hit { part: number; triangle: number; point: Vec3; edge: number }
+
+/** Where the camera looks, and where it is counted from there. */
+interface View { target: Vector3; away: Vector3 }
 
 /** The 3D picture: turn it, zoom it, tap it. It only draws when something changes, to save battery. */
 export class ModelScene {
@@ -53,6 +56,8 @@ export class ModelScene {
   private readonly centre = new Vector3();
   private frame = 0;
   private drawnAt = 0;
+  /** A camera move in progress. */
+  private flight: { from: View; to: View; start: number; ms: number } | undefined;
   private readonly sizes = new ResizeObserver(() => this.resize());
 
   /** Throws when the device can't do 3D. */
@@ -78,7 +83,7 @@ export class ModelScene {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.addEventListener("change", () => this.redraw());
-    this.controls.addEventListener("start", () => { this.touched = true; });
+    this.controls.addEventListener("start", () => { this.touched = true; this.flight = undefined; });
 
     let down: PointerEvent | undefined;
     canvas.addEventListener("pointerdown", (event) => { down = event.isPrimary && event.button === 0 && !this.gizmo?.axis ? event : undefined; });
@@ -128,7 +133,8 @@ export class ModelScene {
       return { solid, inside, outline, lines: edges, triangles };
     });
     this.slice(null);
-    this.frameModel(mesh.positions, keepView);
+    if (keepView) this.glide(() => this.frameModel(mesh.positions, true));
+    else { this.frameModel(mesh.positions, false); this.arrive(); }
     this.redraw();
   }
 
@@ -139,6 +145,7 @@ export class ModelScene {
     if (bench) this.scene.add(bench);
     this.model.visible = this.extras.visible = !bench;
     this.touched = false;
+    this.flight = undefined;
     this.redraw();
   }
 
@@ -181,11 +188,54 @@ export class ModelScene {
   }
 
   look(from: Direction): void {
-    const far = this.camera.position.distanceTo(this.controls.target);
-    if (from === "home") this.frameModel(this.mesh!.positions, false);
-    else this.camera.position.copy(DIRECTIONS[from]).normalize().multiplyScalar(far).add(this.controls.target);
-    this.controls.update();
+    this.glide(() => {
+      const far = this.camera.position.distanceTo(this.controls.target);
+      if (from === "home") this.frameModel(this.mesh!.positions, false);
+      else this.camera.position.copy(DIRECTIONS[from]).normalize().multiplyScalar(far).add(this.controls.target);
+      this.controls.update();
+    });
     this.redraw();
+  }
+
+  private view(): View {
+    return { target: this.controls.target.clone(), away: this.camera.position.clone().sub(this.controls.target) };
+  }
+
+  private stand({ target, away }: View): void {
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).add(away);
+  }
+
+  /** Makes a camera move, then plays it instead of jumping there. */
+  private glide(move: () => void, ms = 520): void {
+    const from = this.view();
+    move();
+    const to = this.view();
+    if (from.away.distanceTo(to.away) + from.target.distanceTo(to.target) > 0.01) this.fly(from, to, ms);
+  }
+
+  /** A new model swings gently into view. */
+  private arrive(): void {
+    const to = this.view();
+    this.fly({ target: to.target, away: to.away.clone().applyAxisAngle(AXES.z, -0.6).multiplyScalar(1.25) }, to, 900);
+  }
+
+  private fly(from: View, to: View, ms: number): void {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    this.flight = { from, to, start: 0, ms };
+    this.stand(from);
+    this.redraw();
+  }
+
+  /** One frame of a camera move. It circles the model on the way, and never cuts through it. */
+  private soar(now: number): void {
+    const flight = this.flight!, { from, to } = flight;
+    flight.start ||= now;
+    const t = Math.min(1, (now - flight.start) / flight.ms), eased = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    const turned = new Quaternion().slerp(new Quaternion().setFromUnitVectors(from.away.clone().normalize(), to.away.clone().normalize()), eased);
+    const length = from.away.length() + (to.away.length() - from.away.length()) * eased;
+    this.stand({ target: from.target.clone().lerp(to.target, eased), away: from.away.clone().normalize().applyQuaternion(turned).multiplyScalar(length) });
+    if (t >= 1) this.flight = undefined;
   }
 
   /** Cuts the picture open, not the model. `at` is in mm along the axis. */
@@ -339,6 +389,7 @@ export class ModelScene {
   /** Points the camera at a box: from the usual side, or following it from where the person is looking now. */
   aim(min: Vector3, max: Vector3, how: "home" | "follow" | "still"): void {
     const { centre, radius } = middleOf(min, max);
+    this.flight = undefined;
     if (how === "follow") {
       const away = this.camera.position.clone().sub(this.controls.target).multiplyScalar(radius / this.radius);
       this.controls.target.add(centre.clone().sub(this.centre));
@@ -399,6 +450,7 @@ export class ModelScene {
     const { clientWidth: width, clientHeight: height } = this.renderer.domElement.parentElement!;
     if (!width || !height) return;
     const before = this.camera.aspect;
+    if (this.flight) { this.stand(this.flight.to); this.flight = undefined; }
     this.renderer.setSize(width, height, false);
     this.size.value.set(width, height);
     this.camera.aspect = width / height;
@@ -416,7 +468,8 @@ export class ModelScene {
       // Coast by the clock, not by the frame, or a slow phone would keep turning for seconds.
       this.controls.dampingFactor = 1 - Math.exp((this.drawnAt - now) / 120);
       this.drawnAt = now;
-      if (this.controls.update()) this.redraw();
+      if (this.flight) this.soar(now);
+      if (this.controls.update() || this.flight) this.redraw();
       this.renderer.render(this.scene, this.camera);
     });
   }

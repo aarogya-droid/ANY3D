@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 
 const home = mkdtempSync(join(tmpdir(), "itd-local-"));
 const client = new Client({ name: "test", version: "1" });
-const connect = (to = client) => to.connect(new StdioClientTransport({ command: process.execPath, args: [process.env.ITD_SERVER ?? "src/local/start.ts"], env: { ...(process.env as Record<string, string>), IDEA_TO_DOOR_FOLDER: home } }));
+const connect = (to = client) => to.connect(new StdioClientTransport({ command: process.execPath, args: [process.env.ITD_SERVER ?? "src/local/start.ts"], env: { ...(process.env as Record<string, string>), ANY3D_FOLDER: home } }));
 
 beforeAll(() => connect(), 60_000);
 afterAll(async () => {
@@ -27,8 +27,8 @@ const box = { name: "Block", parts: [{ name: "block", code: "return box(40, 30, 
 test("it has the 3D view and the tools", async () => {
   const names = (await client.listTools()).tools.map((tool) => tool.name);
   expect(names).toEqual(expect.arrayContaining(["make_model", "edit_model", "print_price", "save_files", "get_file", "get_price", "rate_price"]));
-  const view: any = await client.readResource({ uri: "ui://idea-to-door/model.html" });
-  expect(view.contents[0].text).toContain("<title>Idea to Door</title>");
+  const view: any = await client.readResource({ uri: "ui://any3d/model.html" });
+  expect(view.contents[0].text).toContain("<title>ANY3D</title>");
 });
 
 test("a model is made, changed, undone, filed and saved as files", async () => {

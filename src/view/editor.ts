@@ -9,7 +9,7 @@ import { holePreview, pathPreview, shapePreview, sheet, sketchPreview, spinPrevi
 import { ModelScene, type Direction, type Hit } from "./scene.ts";
 import type { FilePiece, Price, Shown, ShownPart } from "./shown.ts";
 import { defaults, GROUPS, makeStep, outlineOf, readStep, startOutline, stepIcon, toolNamed, TOOLS, type Control, type Group, type Tool, type Values } from "./tools.ts";
-import { $, button, controlRow, fill, h, icon, iconButton, ICONS, sized, type Child } from "./ui.ts";
+import { $, appear, button, controlRow, fill, h, icon, iconButton, ICONS, sized, type Child } from "./ui.ts";
 
 /** A tool that's open, with its settings and what has been tapped for it so far. */
 interface Active {
@@ -129,7 +129,9 @@ async function load(next: Shown, keepView: boolean, ready?: Mesh): Promise<void>
   if (shown?.model_id !== next.model_id) { drawer = ""; hidden.clear(); Object.assign(files, { status: "", link: "", retry: "", only: false, supports: true }); }
   shown = next;
   lastHit = undefined;
+  const first = $("stage").dataset.state !== "ready";
   stage()?.show(mesh, next.parts.map((part) => part.color), keepView);
+  if (first) appear([$("canvas")]);
   $("canvas").setAttribute("aria-label", `3D model of ${next.name}. Parts are also listed as buttons.`);
   $("still").hidden = !!scene || !$<HTMLImageElement>("still").src;
   $("stage").dataset.state = "ready";
@@ -545,7 +547,7 @@ function drawBar(): void {
     }, icon(tool.d), h("span", {}, tool.name)))));
   fill($("bar"),
     h("div", { class: "undo" }, iconButton(ICONS.undo, "Undo", () => goTo(shown!.undo), { disabled: locked || undo === null, "data-key": "undo" }), iconButton(ICONS.redo, "Redo", () => goTo(shown!.redo), { disabled: locked || redo === null, "data-key": "redo" })),
-    h("div", { class: "groups", role: "group", "aria-label": "Kinds of tools" }, ...GROUPS.map((name) => button(name, () => { group = name; drawBar(); }, { "aria-pressed": String(name === group), "data-key": `group-${name}` }))),
+    h("div", { class: "groups", role: "group", "aria-label": "Kinds of tools" }, ...GROUPS.map((name) => button(name, () => { group = name; drawBar(); appear($("bar").querySelectorAll(".tools[data-open] .tool"), 24); }, { "aria-pressed": String(name === group), "data-key": `group-${name}` }))),
     ...tools);
 }
 
@@ -574,11 +576,16 @@ function drawTree(): void {
 
 function drawSide(): void {
   drawTop();
-  if (!shown) return fill($("side"));
+  if (!shown) { sideShows = ""; return fill($("side")); }
   fill($("side"),
     !shown.current && h("div", { class: "notice" }, h("p", {}, "There's a newer version of this model."), button("Open the newest", () => void open({ model_id: shown!.model_id }), { class: "main" })),
     ...(drawer === "files" ? filesPanel() : drawer === "price" ? pricePanel() : active ? toolPanel(active) : partPanel()));
+  // The panel is redrawn often. It only slides in when it's about something else.
+  const about = drawer ? `${drawer}:${drawer === "price" && !!price.got}` : active ? `tool:${active.tool.id}:${active.step ?? ""}` : `part:${shown.selected ?? ""}`;
+  if (about !== sideShows) appear($("side").children, 22);
+  sideShows = about;
 }
+let sideShows = "";
 
 const title = (text: string) => h("div", { class: "title" }, h("h2", {}, text), iconButton(ICONS.close, "Close", close, { "data-key": "close" }));
 const message = () => h("p", { class: "note", role: "alert" }, note);
@@ -797,7 +804,7 @@ $("resize").onclick = () => void go.full(!isFull());
 $("to-projects").onclick = () => go.projects();
 fill($("to-projects"), icon(ICONS.back, 20), h("span", {}, "Projects"));
 $("verdict").onclick = () => { if (isFull() && active?.tool.id !== "check") start(toolNamed("check")); };
-for (const key of ["edit", "tree"] as const) $(`tab-${key}`).onclick = () => { tab = key; drawTop(); };
+for (const key of ["edit", "tree"] as const) $(`tab-${key}`).onclick = () => { if (tab !== key) appear($(key === "edit" ? "side" : "tree").children, 22); tab = key; drawTop(); };
 for (const key of ["top", "front", "right", "home"] as Direction[]) $(`look-${key}`).onclick = () => scene?.look(key);
 
 $<HTMLInputElement>("name").onchange = async (event) => {

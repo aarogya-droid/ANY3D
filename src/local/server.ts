@@ -8,7 +8,7 @@ import { makeServer } from "../server/tools.ts";
 import { localDatabase } from "./d1.ts";
 
 /** Everything stays in one folder the person can find: their projects, and the files they saved. */
-const home = process.env.IDEA_TO_DOOR_FOLDER || join(homedir(), "Idea to Door");
+const home = process.env.ANY3D_FOLDER || join(homedir(), "ANY3D");
 /** There's only one person here. */
 const PERSON = "me";
 

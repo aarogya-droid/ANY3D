@@ -1,4 +1,4 @@
-// Builds out/idea-to-door.mcpb, the one file people add to their Claude app.
+// Builds out/ANY3D.mcpb, the one file people add to their Claude app.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -40,16 +40,16 @@ function library(name: string): void {
 files["package.json"] = json({ name: pkg.name, version: pkg.version, type: "module" });
 files["manifest.json"] = json({
   manifest_version: "0.3",
-  name: "idea-to-door",
-  display_name: "Idea to Door",
+  name: "any3d",
+  display_name: "ANY3D",
   version: pkg.version,
   description: "Describe an object and get a 3D-printable model you can change, check, price and download.",
-  author: { name: "Idea to Door" },
+  author: { name: "ANY3D" },
   server: { type: "node", entry_point: "src/local/start.js", mcp_config: { command: "node", args: ["${__dirname}/src/local/start.js"] } },
   compatibility: { runtimes: { node: ">=22.15.0" } },
 });
 
 mkdirSync("out", { recursive: true });
 const packed = zipSync(files, { level: 9 });
-writeFileSync("out/idea-to-door.mcpb", packed);
-console.log(`out/idea-to-door.mcpb: ${(packed.length / 1e6).toFixed(1)} MB, ${Object.keys(files).length} files`);
+writeFileSync("out/ANY3D.mcpb", packed);
+console.log(`out/ANY3D.mcpb: ${(packed.length / 1e6).toFixed(1)} MB, ${Object.keys(files).length} files`);

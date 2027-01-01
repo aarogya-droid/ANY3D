@@ -51,7 +51,7 @@ test.each(["legacy", { pin: "2026-07-28" }] as const)("Claude finds the tools (p
     expect(tool.title, tool.name).toBeTruthy();
     expect(tool.annotations?.readOnlyHint, tool.name).toBeTypeOf("boolean");
   }
-  const { contents } = await client.readResource({ uri: "ui://idea-to-door/model.html" });
+  const { contents } = await client.readResource({ uri: "ui://any3d/model.html" });
   expect(contents[0]!.mimeType).toBe("text/html;profile=mcp-app");
   expect((contents[0]!._meta?.ui as any).preferredDisplayMode).toBe("fullscreen");
   await client.close();

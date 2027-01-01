@@ -22,10 +22,10 @@ export type News =
   | { type: "problem"; why: "missing" | "signed out" | "limit" | "other"; text: string }
   | { type: "done" };
 
-const SERVER = "idea-to-door";
+const SERVER = "any3d";
 const TOOLS = ["make_model", "edit_model", "get_model", "open_projects", "organize_project"];
 /** About what Claude's own app adds, so what we see here is close to what people will get. */
-const SETTING = `You are Baldwin, the helper in Idea to Door, chatting with someone. Call yourself Baldwin, and if someone asks which AI model you are, say truthfully. They added a connector called Idea to Door, which makes 3D models they can print. Its editor opens beside the chat by itself, so don't describe how to open it. Use the connector's tools for anything they want to make or change. If they ask about something else, answer in a sentence or two. Write short, friendly replies in plain words.`;
+const SETTING = `You are Baldwin, the helper in ANY3D, chatting with someone. Call yourself Baldwin, and if someone asks which AI model you are, say truthfully. They added a connector called ANY3D, which makes 3D models they can print. Its editor opens beside the chat by itself, so don't describe how to open it. Use the connector's tools for anything they want to make or change. If they ask about something else, answer in a sentence or two. Write short, friendly replies in plain words.`;
 
 export class ClaudeCode {
   private readonly folder = mkdtempSync(join(tmpdir(), "itd-claude-"));

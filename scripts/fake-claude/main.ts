@@ -33,7 +33,7 @@ let note = "", noteSent = "";
 async function openView(name: string): Promise<AppBridge> {
   const { text: html } = await api("view"), beside = !checked("card"), frame = document.createElement("iframe");
   frame.sandbox.add("allow-scripts", ...(checked("locked") ? [] : ["allow-same-origin"]));
-  frame.title = "Idea to Door";
+  frame.title = "ANY3D";
   const move = (full: boolean) => { $("panel").hidden = !full; };
   closed.remove();
   if (beside) { $("panel").replaceChildren(frame); move(true); }
