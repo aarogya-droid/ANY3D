@@ -6,14 +6,14 @@ Baldwin is the helper inside ANY3D. It runs on your own Claude.
 
 ## Add it to Claude
 
-You need the Claude desktop app, signed in. The free plan is fine.
+You need the Claude desktop app, signed in.
 
 1. Download `ANY3D.mcpb` from this page's **Releases**.
-2. In the Claude desktop app, open **Settings**, then **Extensions** (under *Desktop app*).
-3. Drag the file onto that page and choose **Install**.
+2. In the Claude desktop app, open **Settings**, then **Desktop app**, and press **Manage** next to **Extensions**. (In the older layout it's **Settings**, then **Extensions**.)
+3. Open **Advanced settings**, press **Install Extension…**, choose the file and follow the prompts.
 4. Start a new chat and say what you want, such as "make me a stand for my phone".
 
-Use a chat without a folder attached, or the 3D view won't show. Each design uses your own Claude usage.
+Use a chat without a folder attached, or the 3D view won't show. Each design uses your own Claude usage. If it won't install, update the Claude app and try again.
 
 ## What you can do
 
