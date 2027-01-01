@@ -122,14 +122,14 @@ export class Builder {
   }
 
   private count(depth: number): void {
-    if (++this.nodes > MAX_NODES) throw new ModelError("The model uses too many shapes. Simplify it.");
+    if (++this.nodes > MAX_NODES) throw new ModelError(`The model uses too many shapes. The most is ${MAX_NODES} across all parts, counting every shape, move, add and cut. Give cut() or add() many shapes at once, and make repeated details fewer or simpler.`);
     if (depth > MAX_DEPTH) throw new ModelError(`Shapes are nested more than ${MAX_DEPTH} deep.`);
   }
 
   /** Keeps a basic solid and adds up the detail, so a runaway design stops before memory runs out. */
   private basic(solid: Manifold): Manifold {
     this.triangles += this.keep(solid).numTri();
-    if (this.triangles > MAX_TRIANGLES) throw new ModelError("The model is too detailed. Use fewer or simpler shapes.");
+    if (this.triangles > MAX_TRIANGLES) throw new ModelError(`The model is too detailed: its shapes add up to more than ${MAX_TRIANGLES} triangles. Round shapes cost the most, so use box() for tiny details and have fewer balls, rods and rounded edges.`);
     return solid;
   }
 
