@@ -54,6 +54,10 @@ Then give your app the command `node <full path to>/src/local/start.ts`. Apps th
 
 `npm run demo` runs it with a practice chat, `npm test` runs the tests, and `npm run pack` builds `out/ANY3D.mcpb`. [CLAUDE.md](CLAUDE.md) explains how the code fits together.
 
+## Open source
+
+ANY3D is free to use, change and share under the [MIT license](LICENSE). To change it, fork this repository, make your change, check it with `npm test` and `npm run types`, and open a pull request. The lettering font has [its own license](src/engine/font.LICENSE.txt).
+
 ## Feedback
 
 Something broke, or you want something new? [Open an issue](https://github.com/aarogya-droid/ANY3D/issues/new) and say what you asked for and what happened.
