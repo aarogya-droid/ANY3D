@@ -20,13 +20,21 @@ import { answer, say, type Result } from "./tools.ts";
 const CHUNK = 100_000;
 const version = z.number().int().positive();
 
+/** Packing a detailed shape takes over a second, and each card and each chunk asks for it again. */
+const packed = new WeakMap<Built["mesh"], string>();
+function packedOnce(mesh: Built["mesh"]): string {
+  let text = packed.get(mesh);
+  if (text === undefined) packed.set(mesh, (text = toBase64(packMesh(mesh))));
+  return text;
+}
+
 /** Tools only the editor uses. Claude never sees them. */
 export function addViewTools(server: McpServer, view: string, env: Env, person: string, origin: string): void {
   const _meta = { ui: { resourceUri: view, visibility: ["app" as const] } };
   const reads = { readOnlyHint: true, openWorldHint: false }, changes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
   const show = async (saved: store.Saved, built: Built): Promise<Result> => {
-    const mesh = toBase64(packMesh(built.mesh)), { model } = saved, history = await store.history(env.DB, saved.id), made = history.find((past) => past.version === saved.version)?.when;
+    const mesh = packedOnce(built.mesh), { model } = saved, history = await store.history(env.DB, saved.id), made = history.find((past) => past.version === saved.version)?.when;
     const shown: Shown = {
       model_id: saved.id, version: saved.version, age: made ? Math.max(0, (Date.now() - Date.parse(`${made.replace(" ", "T")}Z`)) / 1000) : 1e9, current: saved.version === saved.head, undo: saved.undo, redo: saved.redo,
       name: model.name, folder: saved.folder, selected: model.parts.some((part) => part.name === saved.selected) ? saved.selected : null, sliders: model.sliders,
@@ -92,7 +100,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     const saved = await store.load(env.DB, person, model_id, version), built = await builtVersion(saved.id, saved.version, saved.model);
     const extras = built.pieces.flatMap(({ extra }) => (extra ? [extra.shown] : []));
     if (what === "supports" && !extras.length) throw new ModelError("This model has no supports.");
-    const mesh = toBase64(packMesh(what === "model" ? built.mesh : join(extras)));
+    const mesh = what === "model" ? packedOnce(built.mesh) : toBase64(packMesh(join(extras)));
     return say("More of the shape", { structuredContent: { mesh: mesh.slice(chunk * CHUNK, (chunk + 1) * CHUNK), chunks: Math.ceil(mesh.length / CHUNK) } });
   }));
 

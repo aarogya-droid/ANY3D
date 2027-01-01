@@ -1,6 +1,6 @@
 import { applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import * as editor from "./editor.ts";
-import { app, go, host, isFull } from "./host.ts";
+import { app, device, go, host, isFull } from "./host.ts";
 import * as live from "./live.ts";
 import { openProjects } from "./projects.ts";
 import "./style.css";
@@ -39,6 +39,8 @@ app.addEventListener("toolresult", (result) => {
 /** While Claude is still writing, people watch it being built. */
 function showProgress(input: Record<string, unknown> = {}, whole: boolean): void {
   if (editor.isOpen() || !$("projects").hidden || host.context.toolInfo?.tool.name === "open_projects") return;
+  // Goes along with the device report: whether this app passes on Claude's request while it's still being written.
+  device.streamed = device.streamed === true || !whole;
   if (typeof input.name === "string" && input.name) $<HTMLInputElement>("name").value = input.name;
   live.hear(input, whole);
 }
