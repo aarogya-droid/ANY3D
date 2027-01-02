@@ -1,6 +1,5 @@
 import { strToU8, zipSync } from "fflate";
 import { expect, test } from "vitest";
-import { plastic } from "../src/engine/checks.ts";
 import { bigFaces } from "../src/engine/faces.ts";
 import { to3mf, toStl } from "../src/engine/files.ts";
 import { nodeEngine } from "../src/engine/node.ts";
@@ -82,11 +81,4 @@ test("finds the big flat faces, with a place on them that isn't over a hole", ()
   expect(bottom.area).toBeCloseTo(1200 - Math.PI * 16, 0);
   expect(bottom.thick).toBeCloseTo(20, 2);
   expect(Math.hypot((bottom.on.at[0] - 0.5) * 40, (bottom.on.at[1] - 0.5) * 30)).toBeGreaterThan(4);
-});
-
-test("tells how much plastic it takes, also the way people usually print", () => {
-  // 24 cubic cm. The outer mm of it is solid and 15% of the rest.
-  expect(plastic(make("return box(40, 30, 20);").pieces)).toEqual([29.8, 9.9]);
-  // A thin sheet has no room to be hollow.
-  expect(plastic(make("return box(50, 50, 1);").pieces)).toEqual([3.1, 3.1]);
 });

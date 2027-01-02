@@ -109,7 +109,7 @@ test("open a file, look at it, make it lighter, and only its owner can", async (
   const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
 
   const lighter = await call("edit_model", { model_id, parts: [{ name: "my plate", steps: [{ kind: "lighten", on, size: 20, wall: 3, rim: 4 }] }] });
-  const [, now, before] = /about ([\d.]+) g printed the usual way.*Before this change: ([\d.]+) g/.exec(lighter.text)!;
+  const [, now, before] = /about ([\d.]+) g, and about ([\d.]+) g before this change/.exec(lighter.text)!;
   expect(Number(now)).toBeLessThan(Number(before));
   const cut = await call("edit_model", { model_id, parts: [{ name: "my plate", code: `return ${code}.cut(cylinder(5, 30).move(40, 0, -1));` }] });
   expect(cut.text).toContain("version 3");
@@ -147,6 +147,18 @@ test("supports are added, shown and downloaded, and can be left out", async () =
   expect(held.count).toBeGreaterThan(bare.count);
   const plain = await call("make_model", { name: "Plain", parts: [{ name: "a", code: "return box(20, 20, 5);" }] });
   expect((await call("get_mesh", { model_id: plain.data.model_id, version: 1, chunk: 0, what: "supports" })).text).toContain("no supports");
+});
+
+test("Claude hears how much plastic a model takes, and took before a change", async () => {
+  const grams = (text: string) => [...text.matchAll(/about ([\d.]+) g/g)].map(([, g]) => Number(g));
+  const made = await call("make_model", { name: "Plate", parts: [{ name: "plate", code: "return box(60, 80, 5);" }] }), { model_id } = made.data, [whole, ...more] = grams(made.text);
+  expect(more).toEqual([]);
+  expect((await call("get_model", { model_id })).text).toContain(`Plastic when printed: about ${whole} g.`);
+  const [less, before] = grams((await call("edit_model", { model_id, parts: [{ name: "plate", code: "return box(60, 80, 5).cut(box(40, 60, 9).move(0, 0, -2));" }] })).text);
+  expect(before).toBe(whole);
+  expect(less).toBeLessThan(whole! * 0.7);
+  // The 3D view shows people the same number.
+  expect(Math.round((await call("open_view", { model_id })).data.pieces[0].plastic * 10) / 10).toBe(less);
 });
 
 /** Makes one change with the editor's tools. */
@@ -192,11 +204,25 @@ test("people can watch a part while Claude writes it, and nothing is saved", asy
   expect(wider.data.moments).toMatchObject([{ how: "size", text: expect.stringMatching(/^Now \d/) }, { how: "done" }]);
   const steps = [{ kind: "round", edges: [[0.5, 0, 1]], size: 2 }], held = await call("watch_part", { model_id: await block(), name: "block", steps, done: true });
   expect(held.data.moments.map((moment: any) => moment.text)).toEqual(["Round 2 mm", ""]);
+  // A honeycomb keeps clear of the other parts. So with more than one, it waits for the finished model.
+  const cells = [{ kind: "lighten", on: top, size: 17, wall: 3, rim: 4 }], news = async (args: object) => (await call("watch_part", { steps: cells, done: true, ...args })).data.moments.map((moment: any) => moment.text);
+  expect(await news({ model_id: await block(), name: "block" })).toEqual(["Lighten, 17 mm holes", ""]);
+  expect(await news({ model_id, name: "wall plate" })).toEqual([""]);
   expect((await call("watch_part", { model_id, name: "nose", done: true })).failed).toBe(true);
   expect((await call("open_view", { model_id })).data).toMatchObject({ version: 1, pieces: [{ up: [1, 0, 0] }] });
   expect((await call("open_view", { model_id })).data.age).toBeLessThan(60);
-  // Only the two made with make_model are new.
-  expect(await count()).toBe(before + 2);
+  // Only the three made with make_model are new.
+  expect(await count()).toBe(before + 3);
+});
+
+test("a honeycomb makes way when another part moves", async () => {
+  const post = (x: number) => ({ name: "post", code: `return cylinder(20, 30).move(${x}, 0, 3.5);` });
+  const { model_id } = (await call("make_model", { name: "Desk foot", parts: [{ name: "plate", code: "return box(120, 70, 4);" }, post(0)] })).data;
+  const cut = await call("edit_model", { model_id, parts: [{ name: "plate", steps: [{ kind: "lighten", on: { at: [0.5, 0.5, 0], n: [0, 0, -1] }, size: 14, wall: 3, rim: 4 }] }] });
+  expect(cut.text).toContain("Exactly as before: post.");
+  const moved = await call("edit_model", { model_id, parts: [post(30)] });
+  expect(moved.text).toContain("Also changed, because of a slider or another part they have to fit: plate.");
+  expect(moved.text).toContain("The critic says: it prints well as it is.");
 });
 
 test("a step that can't be done isn't saved, and says why", async () => {

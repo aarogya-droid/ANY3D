@@ -40,6 +40,8 @@ An edit by hand goes the other way: `src/view/tools.ts` lists the tools and turn
 
 **The copy on someone's computer** is `src/local`: `server.ts` runs `makeServer` over stdio for one person, `d1.ts` stands in for D1 on Node's own SQLite and runs the same migrations, and `start.ts` lets Node import `.wasm` and `.html` the way Wrangler does. Setting `env.saveFile` is what marks it: files go to a folder instead of a link, `save_files` appears and there are no usage limits. Nothing may be printed to stdout there. `scripts/pack.ts` turns our TypeScript into JavaScript, and a new runtime library has to be added to its list.
 
+**The plastic** a print takes is estimated by `plasticIn` in `checks.ts`. Going by volume, every hole looks like a saving, but small ones cost plastic. `report()`, `get_model` and the Weight tool all show the same number, with supports counted in. It's saved with each version, so Claude can say what a change saved. What really saves plastic is explained to Claude in `EDIT` in `tools.ts`. The **Lighten** tool (`lighten` in `apply.ts`) cuts a honeycomb. Three things make it worth having, and each has a test: it keeps clear of the parts joined to the wall, so `engine.ts` runs it after those are built; it leaves out holes that cost more plastic than they save (`savedByHole`); and a hole that doesn't fit is made smaller instead of cut off straight, because a flat top wider than 10 mm needs supports.
+
 **The price** comes from Slant 3D's public service (`src/server/price.ts`), only when asked, and nothing can be ordered. The 1 to 10 answer is saved, and also sent to a Google Form once `FORM` holds its pre-filled link.
 
 ### Rules that are easy to break

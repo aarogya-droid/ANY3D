@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
+import { plasticFor } from "../src/engine/checks.ts";
 import { Edges } from "../src/engine/edges.ts";
 import type { Built, Model } from "../src/engine/engine.ts";
+import { bigFaces } from "../src/engine/faces.ts";
 import { nodeEngine } from "../src/engine/node.ts";
 import { crossesItself, outlinePoints, placeOf, placements, spotIn, stepName, type Spot, type Step } from "../src/engine/steps.ts";
 import type { Box, Vec3 } from "../src/engine/vec.ts";
-import { makeStep, readStep } from "../src/view/tools.ts";
+import { defaults, makeStep, readStep, toolNamed } from "../src/view/tools.ts";
 import { headphoneHook, phoneStand } from "./models.ts";
 
 const engine = await nodeEngine();
@@ -21,7 +23,7 @@ test.each<[string, Step[], number, number]>([
   ["bevels two edges", [{ kind: "bevel", edges: [[0, 0, 0.5], [1, 0, 0.5]], size: 6 }], FULL - 2 * 18 * 20, 4],
   ["drills a hole through", [{ kind: "hole", on: top, across: 5, deep: 1, head: 0, through: true }], FULL - Math.PI * 6.25 * 20, 3],
   ["hollows it out", [{ kind: "hollow", on: top, wall: 2 }], FULL - 36 * 26 * 18, 5],
-  ["cuts one hexagon through the middle", [{ kind: "lighten", on: top, size: 12, wall: 30, rim: 4 }], FULL - (Math.sqrt(3) / 2) * 144 * 20, 12],
+  ["cuts one hexagon through the middle", [{ kind: "lighten", on: top, size: 17, wall: 30, rim: 4 }], FULL - (Math.sqrt(3) / 2) * 289 * 20, 1],
   ["pulls a square out", [{ kind: "pull", on: front, shape: { type: "rectangle", w: 10, h: 10 }, by: 5 }], FULL + 500, 1],
   ["cuts a slot in", [{ kind: "pull", on: top, shape: { type: "slot", w: 20, h: 6 }, by: -4 }], FULL - (14 * 6 + Math.PI * 9) * 4, 3],
   ["cuts a drawing through", [{ kind: "pull", on: top, shape: { type: "drawn", points: [[0, 0], [10, 0], [0, 10]] }, by: -1, through: true }], FULL - 50 * 20, 1],
@@ -63,10 +65,42 @@ test("holes stay clear of edges, screw holes and what stands on the face", () =>
   }
 });
 
-test("says so when there's no room for holes, and leaves the part alone", () => {
-  const built = engine.build(block([{ kind: "lighten", on: top, size: 60, wall: 3, rim: 14 }]));
-  expect(built.parts[0]!.remarks[0]).toMatchObject({ skipped: true, text: expect.stringContaining("no room") });
-  expect(volume(built)).toBeCloseTo(FULL, 0);
+test("holes stay clear of the parts joined to the wall, and not of pieces that print apart", () => {
+  const lighten: Step = { kind: "lighten", on: { at: [0.1, 0.5, 0], n: [0, 0, -1] }, size: 14, wall: 3, rim: 4 };
+  // A post that stands on the plate, and one as thick as the plate that lies inside it, like a letter in another colour.
+  for (const post of ["return cylinder(30, 20).move(0, 0, 3.8);", "return cylinder(30, 4);"]) for (const piece of ["main", "post"]) {
+    const built = engine.build({ name: "Test", sliders: {}, parts: [{ name: "plate", code: "return box(120, 70, 4);", steps: [lighten] }, { name: "post", code: post, piece }] });
+    expect(built.parts[0]!.remarks).toEqual([]);
+    // Everything on the underside of the plate that isn't a corner belongs to a hole, except the edge of the post itself.
+    const { positions, triangles, owner } = built.mesh, holes: number[] = [];
+    for (let t = 0; t < owner.length; t++) for (let k = 0; k < 3; k++) {
+      const [x, y, z] = positions.slice(triangles[t * 3 + k]! * 3, triangles[t * 3 + k]! * 3 + 3), far = Math.hypot(x!, y!);
+      if (owner[t] === 0 && z === 0 && Math.abs(x!) < 59 && Math.abs(far - 15) > 0.1) holes.push(far);
+    }
+    expect(holes.length).toBeGreaterThan(60);
+    if (piece === "main") expect(Math.min(...holes)).toBeGreaterThan(18.9); else expect(Math.min(...holes)).toBeLessThan(15);
+  }
+});
+
+test("a honeycomb saves plastic without supports, whichever way up it prints", () => {
+  const lighten = (on: Spot) => makeStep("lighten", defaults(toolNamed("lighten")), { on }) as Step, box = (w: number, h: number) => `return box(${w}, 50, ${h}).cut(box(${w - 5}, 45, ${h}).move(0, 0, 3));`;
+  const stand: Model = { ...phoneStand, sliders: { width: { ...phoneStand.sliders.width!, value: 110 }, lean: { ...phoneStand.sliders.lean!, value: 50 } } }, [back] = bigFaces(engine.build(stand).mesh, 0, engine.build(stand).parts[0]!.box, 1);
+  // Boxes print standing up, where a hole cut off straight would get a flat top. The phone stand prints on its side.
+  for (const [model, on, pose] of [[block([], box(110, 93)), front, "standing"], [block([], box(99, 79)), front, "standing"], [stand, back!.on, "side"]] as const) {
+    const before = engine.build(model), after = engine.build({ ...model, parts: [{ ...model.parts[0]!, steps: [lighten(on)] }] });
+    expect(after.parts[0]!.remarks).toEqual([]);
+    expect(after.pieces[0]!.pose).toContain(pose);
+    expect([before, after].map(({ result, pieces }) => [result, pieces[0]!.extra])).toEqual([["pass", null], ["pass", null]]);
+    expect(plasticFor(after.pieces)).toBeLessThan(plasticFor(before.pieces) * 0.97);
+  }
+});
+
+test("says so when there's no room for holes or they'd cost plastic, and leaves the part alone", () => {
+  for (const [size, why] of [[60, "no room"], [8, "more plastic than they save"]] as const) {
+    const built = engine.build(block([{ kind: "lighten", on: top, size, wall: 3, rim: 4 }]));
+    expect(built.parts[0]!.remarks[0]).toMatchObject({ skipped: true, text: expect.stringContaining(why) });
+    expect(volume(built)).toBeCloseTo(FULL, 0);
+  }
 });
 
 test("adds text and keeps the part in one piece", () => {

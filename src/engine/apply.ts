@@ -1,5 +1,7 @@
-import type { Manifold } from "manifold-3d";
+import type { CrossSection, Manifold } from "manifold-3d";
 import { fmt, type Builder } from "./build.ts";
+import { savedByHole } from "./checks.ts";
+import { inside } from "./critic.ts";
 import { Edges, tidy, type Edge } from "./edges.ts";
 import { ModelError } from "./sandbox.ts";
 import { crossesItself, frame, onFace, outlinePoints, pathRings, placeOf, placements, spunOutline, type Axis, type Outline, type Spot, type Step } from "./steps.ts";
@@ -9,7 +11,7 @@ import { add, distance, dot, sub, unit, type Box, type Vec2, type Vec3 } from ".
 const SINK = 0.5;
 const AXIS: Record<Axis, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
-/** Applies one hand-made step. Throws ModelError, in plain words, when it can't be done on this shape. */
+/** Applies one hand-made step. Throws ModelError, in plain words, when it can't be done on this shape. `others` are the other parts, by name. */
 export function applyStep(builder: Builder, solid: Manifold, step: Step, others: Map<string, Manifold>): Manifold {
   const box = solid.boundingBox() as Box, keep = <T extends { delete(): void }>(made: T) => builder.keep(made);
   const cutOut = (cutter: Manifold) => keep(solid.subtract(cutter));
@@ -49,7 +51,7 @@ export function applyStep(builder: Builder, solid: Manifold, step: Step, others:
     }
     case "round": case "bevel": return soften(builder, solid, box, step.edges, step.size, step.kind === "round");
     case "hollow": return hollow(builder, solid, box, step.on, step.wall);
-    case "lighten": return lighten(builder, solid, box, step);
+    case "lighten": return lighten(builder, solid, box, step, [...others.values()]);
     case "move": case "turn": case "resize": case "row": case "ring": case "mirror": {
       const copies = placements(step, box).map((matrix) => keep(solid.transform(matrix)));
       return copies.length === 1 ? copies[0]! : keep(builder.wasm.Manifold.union(copies));
@@ -127,37 +129,81 @@ function hollow(builder: Builder, solid: Manifold, box: Box, on: Spot, wall: num
 const MOST_HOLES = 1500;
 
 /**
- * Cuts a honeycomb through the wall behind a face. Holes only go where the wall is solid all the way through
- * and nothing stands on either side of it, so screw holes, ribs and edges keep their plastic.
+ * Cuts a honeycomb through the wall behind a face. Holes only go where the wall is solid all the way through and
+ * nothing stands on either side of it, so edges, screw holes, ribs and the parts it's joined to (`others`) stay whole.
  */
-function lighten(builder: Builder, solid: Manifold, box: Box, { on, size, wall, rim }: Extract<Step, { kind: "lighten" }>): Manifold {
+function lighten(builder: Builder, solid: Manifold, box: Box, { on, size, wall, rim }: Extract<Step, { kind: "lighten" }>, others: Manifold[]): Manifold {
   const keep = <T extends { delete(): void }>(made: T) => builder.keep(made), { CrossSection } = builder.wasm, near = 0.05;
-  const { point, n } = findFace(solid, box, on), turn = onFace(n, point), flat = keep(solid.transform(inverse(turn)));
-  const thick = -Math.max(...flat.rayCast([0, 0, 1e-3], [0, 0, -across(box)]).filter((hit) => hit.crossing < 0).map((hit) => hit.position[2]));
+  const { point, n } = findFace(solid, box, on), turn = onFace(n, point), back = inverse(turn), flat = keep(solid.transform(back));
+  const exits = flat.rayCast([0, 0, 1e-3], [0, 0, -across(box)]).filter((hit) => hit.crossing < 0).map((hit) => -hit.position[2]), thick = exits.length ? Math.min(...exits) : 0;
   if (!(thick > 3 * near)) throw new ModelError("There's no wall behind that spot. Tap a flat place with plastic behind it.");
-  const layers = Math.min(24, Math.max(3, Math.ceil(thick))), cut = (z: number) => keep(flat.slice(z));
-  const through = keep(CrossSection.intersection(Array.from({ length: layers }, (_, i) => cut(-near - ((thick - 2 * near) * i) / (layers - 1)))));
-  const beside = keep(CrossSection.union([cut(near), cut(-thick - near)]));
-  const room = keep(keep(through.offset(-rim, "Round", 2, 32)).subtract(keep(beside.offset(rim, "Round", 2, 32))));
+  const layers = Math.min(24, Math.max(3, Math.ceil(thick))), within = Array.from({ length: layers }, (_, i) => -near - ((thick - 2 * near) * i) / (layers - 1)), beside = [near, -thick - near];
+  const cut = (shape: Manifold, heights: number[]) => heights.map((z) => keep(shape.slice(z)));
+  // Another part can also be inside the wall, such as flat letters in their own colour.
+  const taken = keep(CrossSection.union([...cut(flat, beside), ...others.flatMap((other) => cut(keep(other.transform(back)), [...beside, ...within]))]));
+  const room = keep(keep(keep(keep(CrossSection.intersection(cut(flat, within))).offset(-rim, "Round", 2, 32)).subtract(keep(taken.offset(rim, "Round", 2, 32)))).simplify(0.02));
+  // Holes have a corner at the top, so they need no supports when the face stands upright. On its side, only holes up to 14 mm wide do without.
+  const side = size / Math.sqrt(3), hexagon = keep(new CrossSection([Array.from({ length: 6 }, (_, i): Vec2 => { const a = ((i * 60 + 30) * Math.PI) / 180; return [side * Math.cos(a), side * Math.sin(a)]; })]));
+  const middles = room.isEmpty() ? [] : middlesFor(builder, room, side);
   const none = () => new ModelError("There's no room for holes there. Try smaller holes or a thinner solid edge, or use a bigger face.");
-  if (room.isEmpty()) throw none();
+  if (!middles.length) throw none();
 
-  // Holes with a corner at the top need no supports when the face stands upright.
-  const { min, max } = room.bounds(), every = size + wall, rise = (every * Math.sqrt(3)) / 2, middle = [(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2] as const;
+  const { min, max } = room.bounds(), every = size + wall, rise = (every * Math.sqrt(3)) / 2, [x0, y0] = [(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2];
   const rows = Math.ceil((max[1]! - min[1]!) / 2 / rise), columns = Math.ceil((max[0]! - min[0]!) / 2 / every) + 1;
   if ((2 * rows + 1) * (2 * columns + 1) > MOST_HOLES) throw new ModelError("That would be too many holes. Make them bigger.");
-  const cells: Vec2[][] = [];
-  for (let row = -rows; row <= rows; row++) for (let column = -columns; column <= columns; column++) {
-    const x = middle[0] + (column + (row % 2 ? 0.5 : 0)) * every, y = middle[1] + row * rise;
-    cells.push(Array.from({ length: 6 }, (_, i): Vec2 => { const a = ((i * 60 + 30) * Math.PI) / 180; return [x + (size / Math.sqrt(3)) * Math.cos(a), y + (size / Math.sqrt(3)) * Math.sin(a)]; }));
-  }
-  // At the rim only part of a hole fits. Slivers and tiny ones aren't worth the walls around them.
-  const soft = Math.min(1, size / 6), fits = keep(room.intersect(keep(new CrossSection(cells))));
-  const whole = keep(keep(fits.offset(-soft, "Round", 2, 24)).offset(soft, "Round", 2, 24)).decompose().map(keep), worth = whole.filter((hole) => hole.area() > 0.3 * size * size);
-  if (!worth.length) throw none();
-  const drill = keep(keep(keep(CrossSection.union(worth)).extrude(thick + 2 * near)).translate(0, 0, -thick - near));
-  return keep(solid.subtract(keep(drill.transform(turn))));
+  // The pattern can sit with a hole or a wall in the middle, both ways. Whichever saves most wins.
+  const tries = [0, 0.5].flatMap((right) => [0, 0.5].map((up) => {
+    const holes: CrossSection[] = [];
+    for (let row = -rows - 1; row <= rows; row++) for (let column = -columns; column <= columns; column++) {
+      const spot: Vec2 = [x0 + (column + (row % 2 ? 0.5 : 0) + right) * every, y0 + (row + up) * rise], to = closest(middles, spot), far = Math.hypot(to[0] - spot[0], to[1] - spot[1]);
+      // Further away than this, too little is left of it.
+      if (far > 0.6 * size) continue;
+      // Where a hole doesn't fit, it's only what it shares with the closest one that does. Cut off straight, it would get a wide flat top that needs supports.
+      const own = keep(hexagon.translate(spot)), hole = far ? keep(own.intersect(keep(hexagon.translate(to)))) : own;
+      if (hole.area() > 0.3 * size * size) holes.push(hole);
+    }
+    const saved = holes.map((hole) => savedByHole(hole.area(), around(hole), thick)), worth = holes.filter((_, i) => saved[i]! > 0);
+    return { some: holes.length > 0, worth, saved: saved.reduce((sum, one) => sum + Math.max(0, one), 0) };
+  }));
+  const { worth } = tries.reduce((best, next) => (next.saved > best.saved ? next : best));
+  if (!worth.length) throw tries.some(({ some }) => some) ? new ModelError(`Holes ${fmt(size)} mm wide would take more plastic than they save here, because the printer builds a wall around each one. Make them wider, or cut one big opening.`) : none();
+  return keep(solid.subtract(keep(keep(keep(keep(CrossSection.union(worth)).extrude(thick + 2 * near)).translate(0, 0, -thick - near)).transform(turn))));
 }
+
+/**
+ * Where the middle of a hexagon can be, so that all of it is in the room. A hexagon is what you get by sliding a point
+ * along its three kinds of sides, so sliding whatever is around the room that way covers every middle that won't do.
+ */
+function middlesFor(builder: Builder, room: CrossSection, side: number): Vec2[][] {
+  const keep = <T extends { delete(): void }>(made: T) => builder.keep(made), { CrossSection } = builder.wasm, { min, max } = room.bounds(), out = 3 * side;
+  const [x0, y0, x1, y1] = [min[0]! - out, min[1]! - out, max[0]! + out, max[1]! + out];
+  let full = keep(keep(new CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]])).subtract(room));
+  for (const degrees of [30, 90, 150]) {
+    const dx = side * Math.cos((degrees * Math.PI) / 180), dy = side * Math.sin((degrees * Math.PI) / 180);
+    const swept = full.toPolygons().flatMap((ring) => ring.map(([x, y], i): Vec2[] => {
+      const [a, b] = ring.at(i - 1)!, corners: Vec2[] = [[a, b], [x, y], [x + dx, y + dy], [a + dx, b + dy]];
+      return (x - a) * dy < (y - b) * dx ? corners.reverse() : corners;
+    }));
+    full = keep(CrossSection.union([full, keep(full.translate(dx, dy)), keep(new CrossSection(swept))]));
+  }
+  // The sliding starts at the hexagon's lowest corner, and its middle is one side higher.
+  return keep(room.subtract(keep(full.translate(0, -side)))).toPolygons();
+}
+
+/** The place itself when it's inside an outline, or else the closest one on its edge. */
+function closest(rings: Vec2[][], place: Vec2): Vec2 {
+  if (inside(rings, place)) return place;
+  let best = place, least = Infinity;
+  for (const ring of rings) ring.forEach(([x, y], i) => {
+    const [a, b] = ring.at(i - 1)!, [dx, dy] = [x - a, y - b], along = Math.min(1, Math.max(0, ((place[0] - a) * dx + (place[1] - b) * dy) / (dx * dx + dy * dy || 1)));
+    const spot: Vec2 = [a + along * dx, b + along * dy], far = Math.hypot(spot[0] - place[0], spot[1] - place[1]);
+    if (far < least) [best, least] = [spot, far];
+  });
+  return best;
+}
+
+/** How long the line around an outline is. */
+const around = (shape: CrossSection) => shape.toPolygons().reduce((sum, ring) => ring.reduce((all, [x, y], i) => { const [a, b] = ring.at(i - 1)!; return all + Math.hypot(x - a, y - b); }, sum), 0);
 
 /** Manifold's own way of growing a shape takes about 2 ms per triangle, so only small shapes use it. */
 const SMALL = 300;

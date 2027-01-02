@@ -8,6 +8,8 @@ import type { Box, Vec3 } from "../engine/vec.ts";
 export interface ShownPart { name: string; color: string; piece: string; box: Box; steps: Step[]; remarks: Remark[] }
 export interface ShownPiece {
   name: string; parts: string[]; size: number[]; volume: number;
+  /** About how many grams it takes to print, without supports. */
+  plastic: number;
   /** Which way up it's printed, in words and as a direction, and how much plastic the supports and rim take in cubic mm. */
   pose: string; up: Vec3; extra: number;
   checks: { id: Check["id"]; result: Result; helped: boolean; text: string }[];

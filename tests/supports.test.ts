@@ -1,5 +1,6 @@
 import loadManifold, { type Manifold, type ManifoldToplevel } from "manifold-3d";
 import { beforeAll, expect, test } from "vitest";
+import { plasticFor, wasted } from "../src/engine/checks.ts";
 import { join, type Engine, type Mesh, type Model } from "../src/engine/engine.ts";
 import { toStl } from "../src/engine/files.ts";
 import { nodeEngine } from "../src/engine/node.ts";
@@ -50,6 +51,12 @@ test("no spot under an overhang is left hanging further than a printer can bridg
   expect(under.subtract(just.offset(2.1, "Round")).area()).toBeLessThan(under.area() * 0.01);
   // And they're mostly air, so they snap off and don't waste plastic.
   expect(just.area()).toBeLessThan(under.area() * 0.25);
+});
+
+test("supports count in the plastic a print takes", () => {
+  const { pieces } = build(SPOOL);
+  expect(wasted(pieces)).toBeGreaterThan(1);
+  expect(plasticFor(pieces)).toBeCloseTo(pieces[0]!.plastic + wasted(pieces), 0);
 });
 
 test("supports stand on the print bed or on the model, not in the air", () => {

@@ -12,7 +12,7 @@ export function continuePage(app: ConsentDescription, handle: string): string {
 <h2>What we keep</h2>
 <ul>
   <li>A random ID, so your designs stay yours</li>
-  <li>Your designs and every change to them: names, shapes, sizes, colors and print checks</li>
+  <li>Your designs and every change to them: names, shapes, sizes, colors, print checks and how much plastic they take</li>
   <li>The shape of a model file you open here, until you delete its project</li>
   <li>Your folders. You can delete a project or folder yourself at any time</li>
   <li>The spot you tapped last, how often you use this, and what worked on your device</li>

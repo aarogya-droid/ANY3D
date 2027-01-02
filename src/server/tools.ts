@@ -2,7 +2,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import viewHtml from "../../dist/view/index.html";
-import { fixFor, plastic, wasted } from "../engine/checks.ts";
+import { fixFor, plasticFor, wasted } from "../engine/checks.ts";
 import { PALETTE, type Built, type Model, type Piece } from "../engine/engine.ts";
 import { toBase64 } from "../engine/files.ts";
 import { bigFaces } from "../engine/faces.ts";
@@ -46,11 +46,17 @@ If the person says "this", "here" or "this part", or you haven't seen the curren
 
 A part can have steps: changes made by hand in the editor, such as a hole or a rounded edge. They run in order after the part's code, and stay when you change the code. You can use them too, and they're the best way to work on an edge or face the person tapped. To add, change or take away steps, send the part's whole new list. "at" and "edges" say where on the part: from 0 to 1 along its box on x, y and z.
 
-When the person wants it lighter, simpler or with less plastic, a "lighten" step cuts a honeycomb of holes through the wall behind a flat face, and stays clear of edges, screw holes and anything that stands there. "hollow" steps and thinner walls help too. Prints are mostly hollow inside already, so walls cost the most and many small holes can save almost nothing: use few big ones, and compare the grams before and after. Leave faces that carry weight, seal or touch something solid. Tell the person in grams what it saved and where it got weaker, and if it saved next to nothing, say so.
+When the person wants to use less plastic, filament or material: a print is a solid skin about 0.8 mm thick around an inside that's mostly air, so plastic goes by how much surface there is, not by how solid it looks. What saves, best first:
+- Wide openings right through flat areas that carry nothing, leaving a frame. One big opening saves more than many small ones. Holes narrower than the slab is thick save nothing or even cost plastic, because each gets its own wall. So if they ask for holes, make them wide and say why.
+- A "lighten" step, where a flat wall has to stay stiff. It cuts a honeycomb through the wall behind a face, clear of edges, screw holes and the parts joined to it. It saves less than one opening would: with 14 mm holes about half as much in a 2.4 mm wall, and a fifth in a 10 mm one. Holes up to 14 mm wide need no supports whichever way up it prints. Wider ones save more, but may need supports in a wall that prints upright.
+- A smaller size, where that still does the job.
+- Thinner slabs: 2.4 mm, or 4 where they carry weight.
+- Hollowing out blocks more than 40 mm thick. In smaller ones it saves little.
+Leave what holds, carries or closes something, and keep it steady. In a wall that stands upright while it prints, an opening wider than 10 mm has to come to a point at the end that's printed last, or it gets supports, which cost plastic too. The results say which way up it prints. Every result says how much plastic the print takes, and took before. Tell the person both numbers and where it got weaker, claim no saving they don't show, and take back a change that saved nothing.
 
 A part with opened("…") in its code is a file the person opened. You can only cut, add to, move, turn and scale that shape, as in opened("…").cut(cylinder(5, 50)), or use steps. Call get_model first, because it shows what the shape looks like and where its flat faces are.`;
 
-const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, and which part and spot the person tapped in the 3D view. For a model that came from a file you also get pictures and its flat faces.`;
+const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, how much plastic it takes, and which part and spot the person tapped in the 3D view. For a model that came from a file you also get pictures and its flat faces.`;
 
 const PROJECTS = `Shows the person their saved 3D projects and folders, and lists them for you. Use it when they want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes. The person can bring in an STL or 3MF file made elsewhere with the Open a file button there.`;
 
@@ -111,14 +117,14 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     const kept = built.parts.filter((part) => part.fingerprint === before.outcome.prints[part.name]).map((part) => part.name);
     const touched = new Set(input.parts.map((part) => part.name));
     const moved = model.parts.filter((part) => !touched.has(part.name) && !kept.includes(part.name));
-    // Without a slider change, a part nobody edited must come out identical, unless it has another part cut out of it.
-    const wrong = moved.filter((part) => !part.steps?.some((step) => step.kind === "cutaway"));
+    // Without a slider change, a part nobody edited must come out identical, unless it has another part cut out of it or a honeycomb that keeps clear of one.
+    const wrong = moved.filter((part) => !part.steps?.some((step) => step.kind === "cutaway" || step.kind === "lighten"));
     if (wrong.length && !input.sliders) throw new Error(`Untouched parts changed: ${wrong.map((part) => part.name).join(", ")}`);
     const names = [...touched, ...input.remove], version = await store.saveNext(env.DB, before, model, built, "claude", names.length ? `Baldwin changed ${names.join(", ")}` : "Changed by Baldwin");
     remember(before.id, version, built);
     const now = store.outcomeOf(built), solved = [...before.outcome.failed, ...(before.outcome.helped ?? [])].filter((problem) => ![...now.failed, ...now.helped!].some((other) => other.split(" ")[1] === problem.split(" ")[1]));
-    const changes = [solved.length && `Solved since version ${before.version}: ${solved.map((problem) => problem.split(" ")[1]).join(", ")}.`, kept.length && `Exactly as before: ${kept.join(", ")}.`, moved.length && `Also changed, because of a slider or a part cut out of it: ${moved.map((part) => part.name).join(", ")}.`].filter(Boolean).join(" ");
-    return report(before.id, version, model, built, changes, before.outcome.plastic);
+    const changes = [solved.length && `Solved since version ${before.version}: ${solved.map((problem) => problem.split(" ")[1]).join(", ")}.`, kept.length && `Exactly as before: ${kept.join(", ")}.`, moved.length && `Also changed, because of a slider or another part they have to fit: ${moved.map((part) => part.name).join(", ")}.`].filter(Boolean).join(" ");
+    return report(before.id, version, model, built, changes, await plasticOf(env.DB, before));
   }));
 
   registerAppTool(server, "get_model", {
@@ -128,13 +134,13 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: {},
   }, ({ model_id, version }) => answer(async () => {
-    const saved = await store.load(env.DB, person, model_id, version);
-    const words = [`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.`, saved.outcome.plastic && grams(saved.outcome.plastic), tapped(saved), JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })];
+    const saved = await store.load(env.DB, person, model_id, version), plastic = await plasticOf(env.DB, saved);
+    const words = [`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.${plastic === undefined ? "" : ` Plastic when printed: about ${plastic} g.`}`, tapped(saved), JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })];
     const fromFile = saved.model.parts.flatMap((part, i) => (opensFiles(part.code).length ? [i] : []));
-    if (!fromFile.length) return say(words.filter(Boolean).join("\n"));
+    if (!fromFile.length) return say(words.join("\n"));
     // The code says nothing about a shape that came from a file, so Claude gets to see it.
     const built = await builtVersion(env.DB, saved.id, saved.version, saved.model), picture = pictureOf(saved.model, built);
-    const told = say([...words, ...fromFile.slice(0, 6).map((i) => facesOf(built, i)), `Pictures: ${picture.caption}.`].filter(Boolean).join("\n"));
+    const told = say([...words, ...fromFile.slice(0, 6).map((i) => facesOf(built, i)), `Pictures: ${picture.caption}.`].join("\n"));
     return { ...told, content: [...told.content, picture.image] };
   }));
 
@@ -243,7 +249,12 @@ function sideDown({ up }: Piece): string {
   return up[2] === 1 ? "" : ` (its ${up[axis]! > 0 ? "-" : "+"}${"xyz"[axis]} side on the bed)`;
 }
 
-const grams = ([solid, usual]: [number, number]) => `Plastic: about ${usual} g printed the usual way, mostly hollow inside, and ${solid} g printed solid.`;
+/**
+ * How much plastic a saved version takes, in grams. Ones from before 0.3.6 don't say, so those are built
+ * again. If one can't be built any more, it still has to open and change, so then it's left out.
+ */
+const plasticOf = async (db: Env["DB"], { id, version, model, outcome }: store.Saved): Promise<number | undefined> =>
+  outcome.plastic ?? builtVersion(db, id, version, model).then((built) => plasticFor(built.pieces), () => undefined);
 
 /** Each part gets its own colour here, so Claude can tell them apart even when they'll print in one. */
 function pictureOf(model: Model, built: Built) {
@@ -254,13 +265,13 @@ function pictureOf(model: Model, built: Built) {
 /** Where the big flat faces of a part are, for shapes that came from a file. */
 function facesOf(built: Built, i: number): string {
   const { name, box } = built.parts[i]!, mm = (v: number) => Math.round(v * 10) / 10 + 0, span = ({ min, max }: typeof box) => ["x", "y", "z"].map((axis, k) => (max[k]! - min[k]! < 0.05 ? `${axis} ${mm(min[k]!)}` : `${axis} ${mm(min[k]!)} to ${mm(max[k]!)}`)).join(", ");
-  const faces = bigFaces(built.mesh, i, box, 10).map((face) => `- ${Math.round(face.area)} square mm at ${span(face.box)}, with ${mm(face.thick)} mm of plastic behind it. on: ${JSON.stringify(face.on)}`);
+  const faces = bigFaces(built.mesh, i, box, 10).map((face) => `- ${Math.round(face.area)} square mm at ${span(face.box)}${face.thick ? `, with ${mm(face.thick)} mm of plastic behind it` : ""}. on: ${JSON.stringify(face.on)}`);
   return [`The part ${name} fills ${span(box)}, in mm. ${faces.length ? 'Its biggest flat faces, with the "on" a step needs:' : "It has no big flat faces."}`, ...faces].join("\n");
 }
 
-/** What Claude gets back: check results in words, and pictures. */
-function report(id: string, version: number, model: Model, built: Built, changes = "", plasticBefore?: [number, number]): Result {
-  const picture = pictureOf(model, built), now = plastic(built.pieces);
+/** What Claude gets back: check results in words, and pictures. `was` is the plastic it took before this change. */
+function report(id: string, version: number, model: Model, built: Built, changes = "", was?: number): Result {
+  const picture = pictureOf(model, built);
   // Pieces that are alike, such as four legs, often have the same problem. That's told once.
   const problems = new Map<string, { kind: string; who: string[] }>();
   for (const { name, checks } of built.pieces) for (const check of checks) {
@@ -273,9 +284,10 @@ function report(id: string, version: number, model: Model, built: Built, changes
   const verdict = `The critic says: ${{ pass: helped ? "it prints, with the supports we added." : "it prints well as it is.", warn: "it can be printed, but fix the warnings first.", fail: "it is NOT printable yet." }[built.result]}`;
   const sizes = built.pieces.map((piece) => `${built.pieces.length > 1 ? `${piece.name}: ` : ""}${piece.size.map((v) => Math.round(v * 10) / 10).join(" x ")} mm, printed ${piece.pose}${sideDown(piece)}`).join("; ");
   const turned = built.pieces.some((piece) => sideDown(piece)) ? " The download is already turned that way, so nobody has to turn it." : "";
+  const plastic = `Plastic when printed: about ${plasticFor(built.pieces)} g${was === undefined ? "" : `, and about ${was} g before this change`}.${helped ? ` That includes ${wasted(built.pieces)} g for what we added, which gets thrown away.` : ""}`;
   const steps = built.parts.flatMap((part, i) => part.remarks.map(({ step, skipped, text }) => `Note: step ${step + 1} on ${part.name} (${stepName(model.parts[i]!.steps![step]!)}) ${skipped ? "was left out" : "was adjusted"}: ${text}`));
   // Notes come right after the verdict: under "it prints well" and everything else, Claude passes over them.
-  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, `${grams(now)}${plasticBefore && String(plasticBefore) !== String(now) ? ` Before this change: ${plasticBefore[1]} g and ${plasticBefore[0]} g.` : ""}`, changes, ...list, helped && `What we added takes about ${wasted(built.pieces)} g of extra plastic, which gets thrown away.`, ...steps, `Pictures: ${picture.caption}.`];
+  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, plastic, changes, ...list, ...steps, `Pictures: ${picture.caption}.`];
   const told = tell(text.filter(Boolean).join("\n"), { model_id: id, version });
   return { ...told, content: [...told.content, picture.image] };
 }

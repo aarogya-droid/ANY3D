@@ -6,6 +6,7 @@ import { join, type Built } from "../engine/engine.ts";
 import { packMesh, toBase64 } from "../engine/files.ts";
 import { MOST_BYTES } from "../engine/opened.ts";
 import { ModelError } from "../engine/sandbox.ts";
+import type { Step } from "../engine/steps.ts";
 import type { Shown, WatchedPart } from "../view/shown.ts";
 import { refuseBlocked } from "./blocked.ts";
 import { builtVersion, buildModel, remember, watchPart } from "./builds.ts";
@@ -44,7 +45,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
       name: model.name, folder: saved.folder, selected: model.parts.some((part) => part.name === saved.selected) ? saved.selected : null, sliders: model.sliders,
       parts: built.parts.map(({ name, color, box, remarks }, i) => ({ name, color, box, remarks, piece: model.parts[i]!.piece ?? "main", steps: model.parts[i]!.steps ?? [] })),
       result: built.result,
-      pieces: built.pieces.map((piece) => ({ name: piece.name, parts: piece.parts, size: piece.size, volume: piece.volume, pose: piece.pose, up: piece.up, extra: piece.extra?.volume ?? 0, checks: piece.checks.map((check) => ({ id: check.id, result: check.result, helped: !!check.helped, text: inPlainWords(check) })) })),
+      pieces: built.pieces.map((piece) => ({ name: piece.name, parts: piece.parts, size: piece.size, volume: piece.volume, plastic: piece.plastic, pose: piece.pose, up: piece.up, extra: piece.extra?.volume ?? 0, checks: piece.checks.map((check) => ({ id: check.id, result: check.result, helped: !!check.helped, text: inPlainWords(check) })) })),
       history,
       mesh: mesh.slice(0, CHUNK), chunks: Math.ceil(mesh.length / CHUNK),
     };
@@ -79,13 +80,15 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     // The change may be saved before the last question comes in, so "the newest version" isn't always the one before it.
     const before = model_id ? (await store.load(env.DB, person, model_id, version)).model : undefined, part = before?.parts.find((part) => part.name === name);
     const code = sent.code ?? part?.code, steps = sent.steps ?? part?.steps ?? [];
+    // A honeycomb keeps clear of the other parts. Those aren't here, so then it only shows in the finished model.
+    const alone = before?.parts.length === 1, shown = (steps: Step[]) => (alone ? steps : steps.filter((step) => step.kind !== "lighten"));
     if (!code) throw new ModelError(`There is no part called "${name}" yet.`);
     refuseBlocked({ name: "", sliders: {}, parts: [{ name, code, steps }] });
     await store.countBuild(env.DB, person, "watch");
     const old = Object.fromEntries(Object.entries(before?.sliders ?? {}).map(([name, slider]) => [name, slider.value]));
     const files = model_id ? await store.filesOf(env.DB, model_id, { parts: [{ name, code }, ...(part ? [part] : [])] }) : undefined;
     // Without new code only the changes made by hand are news.
-    const watched = await watchPart({ code, steps, params: { ...old, ...sliders }, seen: sent.code === undefined ? code.length : seen, done, have, ...(files && { files }), ...(part && { before: { code: part.code, params: old, steps: part.steps ?? [] } }) });
+    const watched = await watchPart({ code, steps: shown(steps), params: { ...old, ...sliders }, seen: sent.code === undefined ? code.length : seen, done, have, ...(files && { files }), ...(part && { before: { code: part.code, params: old, steps: shown(part.steps ?? []) } }) });
     const data: WatchedPart = { moments: watched.moments, meshes: {}, seen: watched.seen };
     let room = CHUNK;
     // When not everything fits, the newest shapes matter most.

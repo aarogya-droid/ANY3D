@@ -644,9 +644,14 @@ function measured({ tool, taps: [a, b], edgeLength }: Active): Child[] {
   return [edgeLength !== undefined && h("p", { class: "big" }, `${say(edgeLength)} mm`), edgeLength !== undefined && h("p", { class: "soft" }, "That's the whole edge. Tap a second place to measure between the two.")];
 }
 
+/** Asks Claude for something in the chat. An app that can't pass it on gets the words shown instead, to type over. */
+async function sendToChat(words: string): Promise<void> {
+  note = (await askClaude(words)) ? "Sent to Baldwin. The new version shows up in the chat." : `Type this in the chat: “${words}”`;
+  drawSide();
+}
+
 function checkPanel(): Child[] {
   const { pieces, name, current } = shown!, problems = pieces.flatMap((piece) => piece.checks.filter((check) => check.result !== "pass")), held = hasSupports();
-  const ask = async (words: string) => { note = (await askClaude(words)) ? "Sent to Baldwin. The new version shows up in the chat." : `Type this in the chat: “${words}”`; drawSide(); };
   return [title("Print check"), ...pieces.flatMap((piece) => [
     pieces.length > 1 && h("h3", {}, pieceName(piece.name)),
     h("ul", { class: "checks" }, ...piece.checks.toSorted((a, b) => (a.helped ? 2 : ORDER[a.result]) - (b.helped ? 2 : ORDER[b.result])).map((check) => h("li", { "data-result": check.result }, icon(MARK[check.result], 18, 2), h("span", {}, check.text)))),
@@ -654,16 +659,20 @@ function checkPanel(): Child[] {
   ]),
   held && h("label", { class: "row" }, h("span", {}, "Show the supports"), h("input", { type: "checkbox", role: "switch", checked: supports.show, "data-key": "supports", onChange: (event: Event) => { supports.show = (event.target as HTMLInputElement).checked; drawExtras(); } })),
   note && message(),
-  current && problems.length > 0 && button("Ask Baldwin to fix it", () => void ask(`Fix ${name} so it can be printed. The print check says: ${problems.map((check) => check.text).join(" ")}`), { class: "main", "data-key": "fix" }),
-  current && !problems.length && held && button("Ask for a shape without supports", () => void ask(`Change ${name} so it prints without supports. Keep the look as close as you can.`), { "data-key": "fix" }),
+  current && problems.length > 0 && button("Ask Baldwin to fix it", () => void sendToChat(`Fix ${name} so it can be printed. The print check says: ${problems.map((check) => check.text).join(" ")}`), { class: "main", "data-key": "fix" }),
+  current && !problems.length && held && button("Ask for a shape without supports", () => void sendToChat(`Change ${name} so it prints without supports. Keep the look as close as you can.`), { "data-key": "fix" }),
   h("p", { class: "soft" }, "These are checks by our code. Nothing beats a small test print.")];
 }
 
+/** The big number is the one Claude gets too, so what it says in the chat matches what people see here. */
 function weightPanel(): Child[] {
-  const grams = (volume: number) => `${say(volume * PLA)} g`, { pieces } = shown!, all = pieces.reduce((sum, piece) => sum + piece.volume, 0), extra = pieces.reduce((sum, piece) => sum + piece.extra, 0);
-  return [title("Weight"), h("p", { class: "big" }, grams(all)), h("p", { class: "soft" }, "That's in PLA, the most common printing plastic, printed solid. Most prints are partly hollow inside, so yours will usually be lighter."),
-    pieces.length > 1 && facts(pieces.map((piece) => [pieceName(piece.name), grams(piece.volume)])),
-    extra > 0 && h("p", { class: "soft" }, `The supports take about ${grams(extra)} more. You throw those away.`)];
+  const grams = (v: number) => `${say(v)} g`, { pieces, name, current } = shown!, extra = pieces.reduce((sum, piece) => sum + piece.extra, 0) * PLA;
+  const all = pieces.reduce((sum, piece) => sum + piece.plastic, extra), solid = pieces.reduce((sum, piece) => sum + piece.volume, 0) * PLA;
+  return [title("Weight"), h("p", { class: "big" }, `About ${grams(all)}`), h("p", { class: "soft" }, "That's in PLA, the most common printing plastic, and mostly air inside, the way most things are printed. Your printer's app shows the exact amount."),
+    facts([...(pieces.length > 1 ? pieces.map((piece): [string, string] => [pieceName(piece.name), grams(piece.plastic)]) : []), ...(extra > 0 ? [["Supports, which you throw away", grams(extra)] as [string, string]] : []), ["If printed solid", grams(solid)]]),
+    note && message(),
+    current && button("Ask Baldwin to use less plastic", () => void sendToChat(`Make ${name} use less plastic. Keep it strong enough, and tell me how much it saves.`), { class: "main", "data-key": "less" }),
+    h("p", { class: "soft" }, "Small holes don't save plastic, because the printer builds a wall around each one. One big opening saves most. To keep a wall stiff, use Lighten, under Edit: it cuts a honeycomb.")];
 }
 
 function partPanel(): Child[] {
