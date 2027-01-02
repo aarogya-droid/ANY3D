@@ -60,9 +60,15 @@ const hasSupports = () => !!shown?.pieces.some((piece) => piece.extra > 0);
 // Loading
 
 export function cover(message: string, state: "wait" | "stopped" = "stopped", retry?: () => void): void {
+  clearTimeout(slow);
   $("stage").dataset.state = state;
   fill($("cover"), h("p", { role: "status" }, message), retry && button("Try again", retry));
+  // A big design can keep people waiting for minutes, and a screen that never changes looks broken.
+  if (state === "wait") slow = window.setTimeout(() => {
+    if ($("stage").dataset.state === "wait") $("cover").append(h("p", { class: "soft" }, "Still going. A detailed design can take several minutes. It opens here when Baldwin finishes this step."));
+  }, 8000);
 }
+let slow = 0;
 
 /** The 3D picture, also when there's no model yet. Undefined when this device can't do 3D. */
 export function stage(): ModelScene | undefined {

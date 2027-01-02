@@ -17,7 +17,7 @@ export async function priceOf(key: string, built: Built, shop = SHOP): Promise<P
   if (found) return found;
   if (built.result === "fail") throw new ModelError("This model can't be printed yet, so it has no price. The print check says why.");
   if (built.pieces.length > MOST_PIECES) throw new ModelError(`This has ${built.pieces.length} separate pieces. A price works for up to ${MOST_PIECES}.`);
-  const client = new Client({ name: "any3d", version: "0.3.2" });
+  const client = new Client({ name: "any3d", version: "0.3.4" });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(shop)));
     let quote: string | undefined, answer: any;

@@ -54,7 +54,18 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 /** After this many questions without an answer, the rest is only told in words. */
 const ENOUGH = 3;
 
-let on: Session | undefined, soon = 0, early: Promise<Shown> | undefined;
+let on: Session | undefined, soon = 0, soonBefore = 0, early: Promise<Shown> | undefined;
+
+/** A long chat holds many of these cards. One that's out of sight waits, so they don't all load at once. */
+const inSight = () => new Promise<void>((resolve) => {
+  if (!("IntersectionObserver" in window)) return resolve();
+  const watcher = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    watcher.disconnect();
+    resolve();
+  });
+  watcher.observe(document.body);
+});
 
 // What main.ts passes on from Claude
 
@@ -67,8 +78,9 @@ export function hear(input: Input, whole: boolean): void {
     if (changing && !news) return;
     // Old chats send everything at once. A short wait tells them apart from Claude still being at work.
     if (whole) {
-      // The model as it was has to be loaded before the change is saved.
-      if (changing) { early = call<Shown>("open_view", { model_id: text(input.model_id) }); early.catch(() => {}); }
+      // The model as it was has to be loaded before the change is saved. In an old chat the result is
+      // right behind, and then this isn't needed.
+      if (changing) soonBefore = window.setTimeout(() => { early = call<Shown>("open_view", { model_id: text(input.model_id) }); early.catch(() => {}); }, 100);
       soon = window.setTimeout(() => start(input, true, changing), 700);
       return;
     }
@@ -82,8 +94,12 @@ export function hear(input: Input, whole: boolean): void {
 /** The model is saved. Finish the story, let the critic have a look, and open the editor. */
 export async function finish(which: { model_id: string; version: number }): Promise<void> {
   clearTimeout(soon);
+  clearTimeout(soonBefore);
   const session = on;
-  if (!session) return editor.open(which);
+  if (!session) {
+    await inSight();
+    return editor.open(which);
+  }
   try {
     const shown = await call<Shown>("open_view", which);
     // Nobody wants to watch an old story again when they open a chat from last week.
@@ -105,6 +121,7 @@ export async function finish(which: { model_id: string; version: number }): Prom
 /** Claude stopped, or its try had a mistake in it. What was built so far stays in view. */
 export function stop(message: string): void {
   clearTimeout(soon);
+  clearTimeout(soonBefore);
   const session = on;
   if (!session) return editor.cover(message);
   session.phase = "stopped";
@@ -119,6 +136,7 @@ export function stop(message: string): void {
 /** Leaves without waiting for anything, such as when someone opens their projects. */
 export function leave(): void {
   clearTimeout(soon);
+  clearTimeout(soonBefore);
   if (!on) return;
   cancelAnimationFrame(on.frame);
   clearTimeout(on.timer);

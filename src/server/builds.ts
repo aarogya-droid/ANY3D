@@ -55,6 +55,10 @@ const KEEP = 8;
 
 export async function builtVersion(id: string, version: number, model: Model): Promise<Built> {
   const key = `${id}:${version}`;
+  // A long chat asks for many models at once, and building one holds everything else up. This pause lets
+  // finished answers go out first, and whoever asks for a model that was just built finds it below.
+  await withEngine(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 0));
   const built = recent.get(key) ?? (await buildModel(model));
   remember(id, version, built);
   return built;
