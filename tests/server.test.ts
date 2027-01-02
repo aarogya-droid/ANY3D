@@ -111,7 +111,7 @@ test("open a file, look at it, make it lighter, and only its owner can", async (
   expect(seen.image).toBeTruthy();
   expect(seen.text).toContain("my plate, version 1 of 1");
   expect(seen.text).toContain("A file may lie the way it prints, not the way it's used.");
-  const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it and a hole 6 mm wide in it\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
+  const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it and a hole in it: 6 mm wide around \([^)\n]*, 0\)\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
 
   const lighter = await call("edit_model", { model_id, parts: [{ name: "my plate", steps: [{ kind: "lighten", on, size: 20, wall: 3, rim: 4 }] }] });
   const [, now, before] = /about ([\d.]+) g, and about ([\d.]+) g before this change/.exec(lighter.text)!;

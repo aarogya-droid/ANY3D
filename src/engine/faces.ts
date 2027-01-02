@@ -1,10 +1,10 @@
 import { Edges } from "./edges.ts";
 import type { Mesh } from "./engine.ts";
 import { frame, spotIn, type Spot } from "./steps.ts";
-import { add, cross, dot, length, sub, type Box, type Vec2, type Vec3 } from "./vec.ts";
+import { add, cross, dot, length, sub, type Box, type Vec3 } from "./vec.ts";
 
 /** One flat side of a part, for when there's no code that tells where things are. */
-export interface Face { on: Spot; area: number; box: Box; /** How much plastic is right behind it, in mm. */ thick: number; /** How wide the holes in it are, in mm, the widest first. */ holes: number[] }
+export interface Face { on: Spot; area: number; box: Box; /** How much plastic is right behind it, in mm. */ thick: number; /** The widest first, with the middle of each. */ holes: { wide: number; at: Vec3 }[] }
 
 /** The biggest flat faces of one part. `on` is a place that really lies on the face, and not over a hole in it. */
 export function bigFaces(mesh: Mesh, part: number, box: Box, most: number): Face[] {
@@ -47,10 +47,11 @@ function behind(corners: (t: number) => [Vec3, Vec3, Vec3], count: number, from:
   return least === Infinity ? 0 : least + 1e-3;
 }
 
-/** How wide the holes and dents in a flat face are. Where something stands on the face, its outline has a gap too, but there the surface turns up. */
-function holesIn(edges: Edges, triangles: ArrayLike<number>, face: Set<number>, n: Vec3): number[] {
+/** The holes and dents in a flat face. Where something stands on the face, its outline has a gap too, but there the surface turns up. */
+function holesIn(edges: Edges, triangles: ArrayLike<number>, face: Set<number>, n: Vec3): Face["holes"] {
+  const { x, y } = frame(n), ways = Array.from({ length: 12 }, (_, i) => add(add([0, 0, 0], x, Math.cos((i * Math.PI) / 12)), y, Math.sin((i * Math.PI) / 12))), axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   // A triangle's side without a neighbour in the face is on an outline. They all run the same way, so each one ends where the next begins.
-  const sides = new Map<number, { to: number; down: number }[]>(), { x, y } = frame(n), holes: number[] = [];
+  const sides = new Map<number, { to: number; down: number }[]>(), holes: Face["holes"] = [];
   for (const t of face) for (let k = 0; k < 3; k++) {
     const other = edges.across[t * 3 + k]!, a = triangles[t * 3 + k]!, b = triangles[t * 3 + ((k + 1) % 3)]!;
     if (other < 0 || face.has(other)) continue;
@@ -58,19 +59,15 @@ function holesIn(edges: Edges, triangles: ArrayLike<number>, face: Set<number>, 
     sides.set(a, [...(sides.get(a) ?? []), { to: b, down: dot(edges.normal(other), cross(sub(edges.point(b), edges.point(a)), n)) }]);
   }
   for (const start of sides.keys()) {
-    const ring: Vec2[] = [];
+    const ring: Vec3[] = [];
     let down = 0, area = 0;
-    for (let v = start, side = sides.get(v)?.pop(); side; v = side.to, side = sides.get(v)?.pop()) { const point = edges.point(v); ring.push([dot(point, x), dot(point, y)]); down += side.down; }
-    ring.forEach(([u, v], i) => { const [a, b] = ring.at(i - 1)!; area += a * v - u * b; });
+    for (let v = start, side = sides.get(v)?.pop(); side; v = side.to, side = sides.get(v)?.pop()) { ring.push(edges.point(v)); down += side.down; }
+    ring.forEach((point, i) => { area += dot(cross(ring.at(i - 1)!, point), n); });
     // The outside runs around to the left, and a hole to the right.
     if (area >= 0 || down <= 0) continue;
-    let wide = Infinity;
-    for (let turn = 0; turn < Math.PI; turn += Math.PI / 12) {
-      let least = Infinity, most = -Infinity;
-      for (const [u, v] of ring) { const along = u * Math.cos(turn) + v * Math.sin(turn); least = Math.min(least, along); most = Math.max(most, along); }
-      wide = Math.min(wide, most - least);
-    }
-    if (wide > 0.5) holes.push(wide);
+    const ends = (way: Vec3) => { let least = Infinity, most = -Infinity; for (const point of ring) { const along = dot(point, way); least = Math.min(least, along); most = Math.max(most, along); } return { middle: (least + most) / 2, size: most - least }; };
+    const wide = Math.min(...ways.map((way) => ends(way).size));
+    if (wide > 0.5) holes.push({ wide, at: axes.map((axis) => ends(axis).middle) as Vec3 });
   }
-  return holes.sort((a, b) => b - a);
+  return holes.sort((a, b) => b.wide - a.wide);
 }

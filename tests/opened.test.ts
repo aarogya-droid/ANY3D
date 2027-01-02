@@ -85,17 +85,18 @@ test("finds the big flat faces, with a place on them that isn't over a hole", ()
   expect(Math.hypot((bottom.on.at[0] - 0.5) * 40, (bottom.on.at[1] - 0.5) * 30)).toBeGreaterThan(4);
 });
 
-test("says how wide the holes in a face are, and what stands on it isn't one", () => {
+test("says where the holes in a face are and how wide, and what stands on it isn't one", () => {
+  const tenths = (v: number) => Math.round(v * 10) / 10 + 0;
   const holes = (code: string, up: Vec3 = [0, 0, 1], steps: Step[] = []) => {
     const { mesh, parts } = engine.build({ name: "Test", sliders: {}, parts: [{ name: "part", code, steps }] });
-    return bigFaces(mesh, 0, parts[0]!.box, 10).find(({ on }) => on.n.every((v, i) => Math.abs(v - up[i]!) < 0.01))!.holes.map((wide) => Math.round(wide * 10) / 10);
+    return bigFaces(mesh, 0, parts[0]!.box, 10).find(({ on }) => on.n.every((v, i) => Math.abs(v - up[i]!) < 0.01))!.holes.map(({ wide, at }) => [tenths(wide), at.map(tenths)]);
   };
-  expect(holes("return box(60, 40, 5).cut(cylinder(8, 20).move(-15, 0, -5), cylinder(4, 20).move(15, 0, -5));")).toEqual([8, 4]);
+  expect(holes("return box(60, 40, 5).cut(cylinder(8, 20).move(-15, 5, -5), cylinder(4, 20).move(15, 0, -5));")).toEqual([[8, [-15, 5, 5]], [4, [15, 0, 5]]]);
   // A dent counts too, and so does a hole that isn't round. Then it's as wide as what fits through.
-  expect(holes("return box(60, 40, 5).cut(box(20, 6, 4).turn({ z: 45 }).move(-10, 0, 3), cylinder(4, 20).move(20, 0, 3));")).toEqual([6, 4]);
+  expect(holes("return box(60, 40, 5).cut(box(20, 6, 4).turn({ z: 45 }).move(-10, 0, 3), cylinder(4, 20).move(20, 0, 3));")).toEqual([[6, [-10, 0, 5]], [4, [20, 0, 5]]]);
   expect(holes("return box(60, 40, 5).add(cylinder(10, 20));")).toEqual([]);
   // A rounded rim starts almost flat. It makes the hole wider at the face.
-  expect(holes("return box(60, 40, 5).cut(cylinder(8, 20).move(0, 0, -5));", [0, 0, 1], [{ kind: "round", edges: [[34 / 60, 0.5, 1]], size: 1 }])).toEqual([10]);
-  // A wall that leans.
-  expect(holes("return box(60, 5, 40).cut(cylinder(8, 20).turn({ x: 90 }).move(0, 10, 20)).turn({ x: 30 });", [0, -Math.cos(Math.PI / 6), -0.5])).toEqual([8]);
+  expect(holes("return box(60, 40, 5).cut(cylinder(8, 20).move(0, 0, -5));", [0, 0, 1], [{ kind: "round", edges: [[34 / 60, 0.5, 1]], size: 1 }])).toEqual([[10, [0, 0, 5]]]);
+  // A wall that leans. Before it was turned, this hole was at y -2.5 and z 20.
+  expect(holes("return box(60, 5, 40).cut(cylinder(8, 20).turn({ x: 90 }).move(0, 10, 20)).turn({ x: 30 });", [0, -Math.cos(Math.PI / 6), -0.5])).toEqual([[8, [0, -12.2, 16.1]]]);
 });

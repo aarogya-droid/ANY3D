@@ -266,14 +266,17 @@ function pictureOf(model: Model, built: Built) {
 /**
  * Where the big flat faces of parts are, for shapes that came from a file. In the first try with a shelf bracket,
  * which lay on its back, Claude took the plate with the screw holes for the shelf and cut into the real one. So it
- * hears which faces have holes, and that a file may lie differently.
+ * hears which faces have holes, and that a file may lie differently. In the second, it had to guess from the
+ * picture where those holes were, to stay clear of them. So it gets their places too.
  */
 function facesOf(built: Built, parts: number[]): string {
   const mm = (v: number) => Math.round(v * 10) / 10 + 0, both = (least: number, most: number) => (mm(least) === mm(most) ? `${mm(most)}` : `${mm(least)} to ${mm(most)}`);
   const span = ({ min, max }: Box) => ["x", "y", "z"].map((axis, k) => `${axis} ${max[k]! - min[k]! < 0.05 ? mm(min[k]!) : both(min[k]!, max[k]!)}`).join(", ");
   const lists = parts.slice(0, 6).map((i) => {
     const { name, box } = built.parts[i]!, faces = bigFaces(built.mesh, i, box, 10).map(({ area, box, thick, holes, on }) => {
-      const has = [thick && `${mm(thick)} mm of plastic behind it`, holes.length && `${holes.length === 1 ? "a hole" : `${holes.length} holes`} ${both(holes.at(-1)!, holes[0]!)} mm wide in it`].filter(Boolean).join(" and ");
+      // A honeycomb has too many to list.
+      const which = holes.length > 12 ? `, ${both(holes.at(-1)!.wide, holes[0]!.wide)} mm wide` : `: ${holes.map(({ wide, at }) => `${mm(wide)} mm wide around (${at.map(mm).join(", ")})`).join(", ")}`;
+      const has = [thick && `${mm(thick)} mm of plastic behind it`, holes.length && `${holes.length === 1 ? "a hole" : `${holes.length} holes`} in it${which}`].filter(Boolean).join(" and ");
       return `- ${Math.round(area)} square mm at ${span(box)}${has && `, with ${has}`}. on: ${JSON.stringify(on)}`;
     });
     return [`The part ${name} fills ${span(box)}, in mm. ${faces.length ? 'Its biggest flat faces, with the "on" a step needs:' : "It has no big flat faces."}`, ...faces].join("\n");
