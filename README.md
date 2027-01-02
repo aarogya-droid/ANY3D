@@ -18,6 +18,8 @@ Use a chat without a folder attached, or the 3D view won't show. Each design use
 ## What you can do
 
 - **Change it:** say what you want different, tap a part and say it, or use the tools in the 3D view.
+- **Open a file:** bring in an STL or 3MF you already have with **Open a file** on the projects screen, or say "open bracket.stl from my Downloads". Then ask for changes, such as holes, a cut or a new size. For STEP and other formats, export an STL first.
+- **Use less plastic:** ask for it, or use the **Lighten** tool. It cuts a honeycomb through a flat wall and shows in the chat how many grams that saves.
 - **Check it:** every design is checked for printing, and Baldwin fixes what it finds.
 - **Price:** the **Price** button shows what [Slant 3D](https://www.slant3d.com) would charge to print it, before shipping. Nothing can be ordered here.
 - **Download:** 3MF or STL, to print yourself or send to any print shop.

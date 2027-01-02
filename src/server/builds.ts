@@ -6,7 +6,9 @@ import { newQuickJSWASMModuleFromVariant, newVariant } from "quickjs-emscripten-
 import quickjsWasm from "../../node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm";
 import { Engine, type Built, type Model } from "../engine/engine.ts";
 import type { Look, Watched } from "../engine/live.ts";
+import type { Files, Opened } from "../engine/opened.ts";
 import { ModelError } from "../engine/sandbox.ts";
+import { filesOf } from "./store.ts";
 
 let engine: Promise<Engine> | undefined;
 
@@ -46,20 +48,22 @@ async function withEngine<T>(work: (engine: Engine) => T): Promise<T> {
   }
 }
 
-export const buildModel = (model: Model): Promise<Built> => withEngine((engine) => engine.build(model));
+/** `files` are the opened files the model uses. filesOf in store.ts gets them. */
+export const buildModel = (model: Model, files?: Files): Promise<Built> => withEngine((engine) => engine.build(model, files));
+export const readFile = (file: string, bytes: Uint8Array): Promise<Opened> => withEngine((engine) => engine.open(file, bytes));
 export const watchPart = (look: Look): Promise<Watched> => withEngine((engine) => engine.watch(look));
 
 /** Recent builds, so the 3D view and downloads don't rebuild what Claude just made. */
 const recent = new Map<string, Built>();
 const KEEP = 8;
 
-export async function builtVersion(id: string, version: number, model: Model): Promise<Built> {
+export async function builtVersion(db: D1Database, id: string, version: number, model: Model): Promise<Built> {
   const key = `${id}:${version}`;
   // A long chat asks for many models at once, and building one holds everything else up. This pause lets
   // finished answers go out first, and whoever asks for a model that was just built finds it below.
   await withEngine(() => {});
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const built = recent.get(key) ?? (await buildModel(model));
+  const built = recent.get(key) ?? (await buildModel(model, await filesOf(db, id, model)));
   remember(id, version, built);
   return built;
 }

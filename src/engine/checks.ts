@@ -179,6 +179,17 @@ function overhangs(pose: Pose, help: Help): Check {
 /** Plastic for supports and rims, which people throw away. In grams of PLA. */
 export const wasted = (pieces: Built["pieces"]): number => Math.round(pieces.reduce((sum, { extra }) => sum + (extra?.volume ?? 0), 0) * 0.00124);
 
+/** Slicers print about this much solid plastic under every surface, in mm, and fill the rest to this share. */
+const SHELL = 1, FILL = 0.15;
+/**
+ * How much plastic it takes, in grams of PLA: printed solid, and the way people usually print. They can go
+ * different ways, because every hole gets walls of its own: lots of small ones may save nothing.
+ */
+export function plastic(pieces: Pick<Built["pieces"][number], "volume" | "skin">[]): [solid: number, usual: number] {
+  const sum = (of: (piece: { volume: number; skin: number }) => number) => Math.round(pieces.reduce((all, piece) => all + of(piece), 0) * 0.0124) / 10;
+  return [sum(({ volume }) => volume), sum(({ volume, skin }) => { const shell = Math.min(volume, skin * SHELL); return shell + (volume - shell) * FILL; })];
+}
+
 /** How far a solid extends in a direction that runs along one axis. */
 function reach(solid: Manifold, down: V): { bed: number; height: number } {
   const { min, max } = solid.boundingBox(), axis = down.findIndex((v) => v !== 0);

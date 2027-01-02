@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { startLocal } from "../scripts/local-server.ts";
-import { fromBase64, unpackMesh } from "../src/engine/files.ts";
+import { fromBase64, toBase64, unpackMesh } from "../src/engine/files.ts";
 import { connect } from "./connect.ts";
 import { diceBox, headphoneHook } from "./models.ts";
 
@@ -91,6 +91,40 @@ test("make, look, tap, change, download", async () => {
     expect(new Uint8Array(await linked.arrayBuffer())).toEqual(file);
   }
   expect((await fetch(`${server.origin}/download/nope`)).status).toBe(404);
+});
+
+test("open a file, look at it, make it lighter, and only its owner can", async () => {
+  const plate = (await call("make_model", { name: "Plate", parts: [{ name: "plate", code: "return box(100, 60, 5).cut(cylinder(6, 20).move(-30, 0, -5));" }] })).data.model_id;
+  const stl = (await call("get_file", { model_id: plate, version: 1, format: "stl" })).data.data as string, half = Math.ceil(stl.length / 8) * 4;
+  const send = (chunk: number, data: string, upload = "abcdefgh12") => call("send_file", { upload, name: "my_plate.stl", chunk, chunks: 2, data });
+  // An earlier try that stopped halfway doesn't get in the way.
+  await send(0, stl.slice(0, half), "abcdefgh11");
+  expect((await send(0, stl.slice(0, half))).data.model_id).toBe("");
+  const { model_id } = (await send(1, stl.slice(half))).data;
+  expect((await send(1, stl.slice(half))).text).toContain("didn't arrive in one piece");
+
+  const seen = await call("get_model", { model_id });
+  expect(seen.image).toBeTruthy();
+  expect(seen.text).toContain("my plate, version 1 of 1");
+  const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
+
+  const lighter = await call("edit_model", { model_id, parts: [{ name: "my plate", steps: [{ kind: "lighten", on, size: 20, wall: 3, rim: 4 }] }] });
+  const [, now, before] = /about ([\d.]+) g printed the usual way.*Before this change: ([\d.]+) g/.exec(lighter.text)!;
+  expect(Number(now)).toBeLessThan(Number(before));
+  const cut = await call("edit_model", { model_id, parts: [{ name: "my plate", code: `return ${code}.cut(cylinder(5, 30).move(40, 0, -1));` }] });
+  expect(cut.text).toContain("version 3");
+  expect((await call("edit_by_hand", { model_id, version: 3, change: { do: "steps", part: "my plate", steps: [] } })).failed).toBe(false);
+  const file = await call("get_file", { model_id, version: 4, format: "3mf" });
+  expect((await fetch(file.data.link)).status).toBe(200);
+
+  // Someone else can't use the shape, and neither can another project.
+  const parts = [{ name: "stolen", code: `return ${code};` }], [other] = await openClient();
+  expect((await call("make_model", { name: "Stolen", parts }, other)).text).toContain("no opened file");
+  expect((await call("edit_model", { model_id: plate, parts })).text).toContain("no opened file");
+  await other.close();
+
+  const bad = await call("send_file", { upload: "abcdefgh13", name: "broken.stl", chunk: 0, chunks: 1, data: toBase64(new TextEncoder().encode("solid nothing")) });
+  expect(bad).toMatchObject({ failed: true, text: expect.stringContaining("damaged") });
 });
 
 test("supports are added, shown and downloaded, and can be left out", async () => {

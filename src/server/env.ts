@@ -7,6 +7,8 @@ export interface Env {
   OAUTH_PROVIDER: OAuthHelpers;
   /** Only when we run on the person's own computer: writes a print file to their folder and says where. */
   saveFile?: (file: { name: string; bytes: Uint8Array }) => string;
+  /** Only there too: reads a model file the person named. Throws a ModelError when it isn't there. */
+  readFile?: (path: string) => { name: string; bytes: Uint8Array };
 }
 
 /** Who is calling: a random ID made on the Continue page. */

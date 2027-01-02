@@ -2,10 +2,12 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import viewHtml from "../../dist/view/index.html";
-import { fixFor, wasted } from "../engine/checks.ts";
+import { fixFor, plastic, wasted } from "../engine/checks.ts";
 import { PALETTE, type Built, type Model, type Piece } from "../engine/engine.ts";
 import { toBase64 } from "../engine/files.ts";
+import { bigFaces } from "../engine/faces.ts";
 import { LIBRARY_GUIDE } from "../engine/library.ts";
+import { opensFiles } from "../engine/opened.ts";
 import { renderViews } from "../engine/render.ts";
 import { ModelError } from "../engine/sandbox.ts";
 import { stepName } from "../engine/steps.ts";
@@ -14,6 +16,7 @@ import { buildModel, builtVersion, remember } from "./builds.ts";
 import { makeFile } from "./download.ts";
 import { applyEdit } from "./edits.ts";
 import type { Env } from "./env.ts";
+import { openFile } from "./open.ts";
 import { priceOf, tellMaker } from "./price.ts";
 import { folderName, modelId, Part, plan, projectName, Slider, sliderName, Steps } from "./schema.ts";
 import * as store from "./store.ts";
@@ -41,11 +44,17 @@ ${LIBRARY_GUIDE}`;
 const EDIT = `Changes a model and shows the new version. Send only the parts that change: every other part stays exactly as it is. Parts attached to a changed part may need to move, so send those too and say so.
 If the person says "this", "here" or "this part", or you haven't seen the current code, call get_model first. It tells you which part and spot they tapped, and what they changed by hand.
 
-A part can have steps: changes made by hand in the editor, such as a hole or a rounded edge. They run in order after the part's code, and stay when you change the code. You can use them too, and they're the best way to work on an edge or face the person tapped. To add, change or take away steps, send the part's whole new list. "at" and "edges" say where on the part: from 0 to 1 along its box on x, y and z.`;
+A part can have steps: changes made by hand in the editor, such as a hole or a rounded edge. They run in order after the part's code, and stay when you change the code. You can use them too, and they're the best way to work on an edge or face the person tapped. To add, change or take away steps, send the part's whole new list. "at" and "edges" say where on the part: from 0 to 1 along its box on x, y and z.
 
-const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, and which part and spot the person tapped in the 3D view.`;
+When the person wants it lighter, simpler or with less plastic, a "lighten" step cuts a honeycomb of holes through the wall behind a flat face, and stays clear of edges, screw holes and anything that stands there. "hollow" steps and thinner walls help too. Prints are mostly hollow inside already, so walls cost the most and many small holes can save almost nothing: use few big ones, and compare the grams before and after. Leave faces that carry weight, seal or touch something solid. Tell the person in grams what it saved and where it got weaker, and if it saved next to nothing, say so.
 
-const PROJECTS = `Shows the person their saved 3D projects and folders, and lists them for you. Use it when they want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes.`;
+A part with opened("…") in its code is a file the person opened. You can only cut, add to, move, turn and scale that shape, as in opened("…").cut(cylinder(5, 50)), or use steps. Call get_model first, because it shows what the shape looks like and where its flat faces are.`;
+
+const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, and which part and spot the person tapped in the 3D view. For a model that came from a file you also get pictures and its flat faces.`;
+
+const PROJECTS = `Shows the person their saved 3D projects and folders, and lists them for you. Use it when they want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes. The person can bring in an STL or 3MF file made elsewhere with the Open a file button there.`;
+
+const OPEN = `Opens an STL or 3MF file from the person's computer as a new project, so you can change it and they can edit it by hand. Only for a file the person named. Give its full path, or only its name when it's in Downloads, Desktop or Documents. Don't help with files that are weapon parts or copyrighted characters.`;
 
 export type Result = CallToolResult;
 export const say = (text: string, more: Partial<Result> = {}): Result => ({ content: [{ type: "text", text }], ...more });
@@ -56,7 +65,7 @@ export const say = (text: string, more: Partial<Result> = {}): Result => ({ cont
 const tell = (text: string, data: Record<string, unknown>): Result => say(text, { structuredContent: { report: text, ...data } });
 
 export function makeServer(env: Env, person: string, origin: string): McpServer {
-  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.4" });
+  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.4.0" });
   const forClaude = { ui: { resourceUri: VIEW } };
 
   registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => ({
@@ -97,7 +106,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     const model = applyEdit(before.model, input);
     refuseBlocked(model);
     await store.countBuild(env.DB, person);
-    const built = await buildModel(model);
+    const built = await buildModel(model, await store.filesOf(env.DB, before.id, model));
     if (JSON.stringify(model) === JSON.stringify(before.model)) return report(before.id, before.version, model, built, "Nothing was changed.");
     const kept = built.parts.filter((part) => part.fingerprint === before.outcome.prints[part.name]).map((part) => part.name);
     const touched = new Set(input.parts.map((part) => part.name));
@@ -109,7 +118,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     remember(before.id, version, built);
     const now = store.outcomeOf(built), solved = [...before.outcome.failed, ...(before.outcome.helped ?? [])].filter((problem) => ![...now.failed, ...now.helped!].some((other) => other.split(" ")[1] === problem.split(" ")[1]));
     const changes = [solved.length && `Solved since version ${before.version}: ${solved.map((problem) => problem.split(" ")[1]).join(", ")}.`, kept.length && `Exactly as before: ${kept.join(", ")}.`, moved.length && `Also changed, because of a slider or a part cut out of it: ${moved.map((part) => part.name).join(", ")}.`].filter(Boolean).join(" ");
-    return report(before.id, version, model, built, changes);
+    return report(before.id, version, model, built, changes, before.outcome.plastic);
   }));
 
   registerAppTool(server, "get_model", {
@@ -120,7 +129,13 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     _meta: {},
   }, ({ model_id, version }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id, version);
-    return say(`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.\n${tapped(saved)}\n${JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })}`);
+    const words = [`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.`, saved.outcome.plastic && grams(saved.outcome.plastic), tapped(saved), JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })];
+    const fromFile = saved.model.parts.flatMap((part, i) => (opensFiles(part.code).length ? [i] : []));
+    if (!fromFile.length) return say(words.filter(Boolean).join("\n"));
+    // The code says nothing about a shape that came from a file, so Claude gets to see it.
+    const built = await builtVersion(env.DB, saved.id, saved.version, saved.model), picture = pictureOf(saved.model, built);
+    const told = say([...words, ...fromFile.slice(0, 6).map((i) => facesOf(built, i)), `Pictures: ${picture.caption}.`].filter(Boolean).join("\n"));
+    return { ...told, content: [...told.content, picture.image] };
   }));
 
   registerAppTool(server, "open_projects", {
@@ -155,7 +170,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   }, ({ model_id, score }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id);
-    const { usd, pieces, days } = await priceOf(`${saved.id}:${saved.version}`, await builtVersion(saved.id, saved.version, saved.model));
+    const { usd, pieces, days } = await priceOf(`${saved.id}:${saved.version}`, await builtVersion(env.DB, saved.id, saved.version, saved.model));
     if (score !== undefined) {
       await store.saveAnswer(env.DB, person, saved.id, usd, score);
       const sent = await tellMaker(score, usd);
@@ -174,9 +189,23 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
       inputSchema: z.object({ model_id: modelId }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, ({ model_id }) => answer(async () => {
-      const saved = await store.load(env.DB, person, model_id), built = await builtVersion(saved.id, saved.version, saved.model);
+      const saved = await store.load(env.DB, person, model_id), built = await builtVersion(env.DB, saved.id, saved.version, saved.model);
       const paths = (["3mf", "stl"] as const).map((format) => folder(makeFile(saved.model, built, { format, part: null, supports: true })));
       return tell(`Saved:\n${paths.join("\n")}`, { paths });
+    }));
+  }
+
+  const readFile = env.readFile;
+  if (readFile) {
+    registerAppTool(server, "open_file", {
+      title: "Open a model file",
+      description: OPEN,
+      inputSchema: z.object({ path: z.string().min(1).max(1000).describe("Such as /Users/ana/Downloads/bracket.stl, or only bracket.stl") }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: forClaude,
+    }, ({ path }) => answer(async () => {
+      const { name, bytes } = readFile(path), { saved, notes } = await openFile(env.DB, person, name, bytes), built = await builtVersion(env.DB, saved.id, saved.version, saved.model);
+      return report(saved.id, saved.version, saved.model, built, [...notes.map((note) => `Note: ${note}`), ...built.parts.slice(0, 6).map((_, i) => facesOf(built, i))].join("\n"));
     }));
   }
 
@@ -214,10 +243,24 @@ function sideDown({ up }: Piece): string {
   return up[2] === 1 ? "" : ` (its ${up[axis]! > 0 ? "-" : "+"}${"xyz"[axis]} side on the bed)`;
 }
 
+const grams = ([solid, usual]: [number, number]) => `Plastic: about ${usual} g printed the usual way, mostly hollow inside, and ${solid} g printed solid.`;
+
+/** Each part gets its own colour here, so Claude can tell them apart even when they'll print in one. */
+function pictureOf(model: Model, built: Built) {
+  const { png, caption } = renderViews(built.mesh, model.parts.map((part, i) => part.color ?? PALETTE[i % PALETTE.length]!));
+  return { caption, image: { type: "image" as const, data: toBase64(png), mimeType: "image/png" } };
+}
+
+/** Where the big flat faces of a part are, for shapes that came from a file. */
+function facesOf(built: Built, i: number): string {
+  const { name, box } = built.parts[i]!, mm = (v: number) => Math.round(v * 10) / 10 + 0, span = ({ min, max }: typeof box) => ["x", "y", "z"].map((axis, k) => (max[k]! - min[k]! < 0.05 ? `${axis} ${mm(min[k]!)}` : `${axis} ${mm(min[k]!)} to ${mm(max[k]!)}`)).join(", ");
+  const faces = bigFaces(built.mesh, i, box, 10).map((face) => `- ${Math.round(face.area)} square mm at ${span(face.box)}, with ${mm(face.thick)} mm of plastic behind it. on: ${JSON.stringify(face.on)}`);
+  return [`The part ${name} fills ${span(box)}, in mm. ${faces.length ? 'Its biggest flat faces, with the "on" a step needs:' : "It has no big flat faces."}`, ...faces].join("\n");
+}
+
 /** What Claude gets back: check results in words, and pictures. */
-function report(id: string, version: number, model: Model, built: Built, changes = ""): Result {
-  // Each part gets its own colour here, so Claude can tell them apart even when they'll print in one.
-  const picture = renderViews(built.mesh, model.parts.map((part, i) => part.color ?? PALETTE[i % PALETTE.length]!));
+function report(id: string, version: number, model: Model, built: Built, changes = "", plasticBefore?: [number, number]): Result {
+  const picture = pictureOf(model, built), now = plastic(built.pieces);
   // Pieces that are alike, such as four legs, often have the same problem. That's told once.
   const problems = new Map<string, { kind: string; who: string[] }>();
   for (const { name, checks } of built.pieces) for (const check of checks) {
@@ -232,7 +275,7 @@ function report(id: string, version: number, model: Model, built: Built, changes
   const turned = built.pieces.some((piece) => sideDown(piece)) ? " The download is already turned that way, so nobody has to turn it." : "";
   const steps = built.parts.flatMap((part, i) => part.remarks.map(({ step, skipped, text }) => `Note: step ${step + 1} on ${part.name} (${stepName(model.parts[i]!.steps![step]!)}) ${skipped ? "was left out" : "was adjusted"}: ${text}`));
   // Notes come right after the verdict: under "it prints well" and everything else, Claude passes over them.
-  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, changes, ...list, helped && `What we added takes about ${wasted(built.pieces)} g of extra plastic, which gets thrown away.`, ...steps, `Pictures: ${picture.caption}.`];
+  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, `${grams(now)}${plasticBefore && String(plasticBefore) !== String(now) ? ` Before this change: ${plasticBefore[1]} g and ${plasticBefore[0]} g.` : ""}`, changes, ...list, helped && `What we added takes about ${wasted(built.pieces)} g of extra plastic, which gets thrown away.`, ...steps, `Pictures: ${picture.caption}.`];
   const told = tell(text.filter(Boolean).join("\n"), { model_id: id, version });
-  return { ...told, content: [...told.content, { type: "image", data: toBase64(picture.png), mimeType: "image/png" }] };
+  return { ...told, content: [...told.content, picture.image] };
 }

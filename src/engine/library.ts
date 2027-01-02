@@ -115,6 +115,7 @@ export const PRELUDE = String.raw`
     },
     ball(d) { return new Solid({ k: "ball", d: size(d, "ball diameter") }); },
     rod(pts, d, o) { o = opts(o, ["round"], "rod"); return new Solid({ k: "rod", pts: points(pts, 3, "rod"), d: size(d, "rod diameter"), r: o.round ?? 0 }); },
+    opened(id) { return typeof id === "string" && /^[a-z0-9]{1,20}$/.test(id) ? new Solid({ k: "opened", id }) : fail("opened needs the ID of a file the person opened"); },
     hull(...s) { if (!s.length) fail("hull needs shapes"); return new Solid({ k: "hull", of: s.map(solid) }); },
     screwHole(d, depth, o) {
       o = opts(o, ["head"], "screwHole");

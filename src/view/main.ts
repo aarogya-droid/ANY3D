@@ -39,6 +39,8 @@ app.addEventListener("toolresult", (result) => {
 /** While Claude is still writing, people watch it being built. */
 function showProgress(input: Record<string, unknown> = {}, whole: boolean): void {
   if (editor.isOpen() || !$("projects").hidden || host.context.toolInfo?.tool.name === "open_projects") return;
+  // A file has no story to watch. It opens once it's read.
+  if ("path" in input) return editor.cover("Opening your file…", "wait");
   // Goes along with the device report: whether this app passes on Claude's request while it's still being written.
   device.streamed = device.streamed === true || !whole;
   if (typeof input.name === "string" && input.name) $<HTMLInputElement>("name").value = input.name;

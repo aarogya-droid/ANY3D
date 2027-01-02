@@ -5,6 +5,7 @@ import { checkPiece, choosePose, footing, steady, type Check, type Pose, type Re
 import { applyStep } from "./apply.ts";
 import { apart, fits, type Place } from "./critic.ts";
 import { watchPart, type Look, type Watched } from "./live.ts";
+import { openFile, type Files, type Opened } from "./opened.ts";
 import { ModelError, runPart } from "./sandbox.ts";
 import type { Step } from "./steps.ts";
 import { flatFoot, propUp, rimAround, type Help } from "./supports.ts";
@@ -27,8 +28,8 @@ export interface Model { name: string; sliders: Record<string, Slider>; parts: P
 export interface Mesh { positions: Float32Array; triangles: Uint32Array; owner: Uint16Array }
 /** Supports and a rim that hold something while it prints: in printing position, and where they are around the model itself. */
 export interface Extra { print: Mesh; shown: Mesh; volume: number }
-/** `up` is the way the printer builds it, seen from the model. */
-export interface Piece { name: string; parts: string[]; pose: string; up: Vec3; checks: Check[]; size: [number, number, number]; volume: number; print: Mesh; extra: Extra | null }
+/** `up` is the way the printer builds it, seen from the model. `skin` is how big its surface is, in square mm. */
+export interface Piece { name: string; parts: string[]; pose: string; up: Vec3; checks: Check[]; size: [number, number, number]; volume: number; skin: number; print: Mesh; extra: Extra | null }
 export interface Built {
   mesh: Mesh;
   parts: { name: string; color: string; fingerprint: string; print: Mesh; extra: Extra | null; box: Box; remarks: Remark[] }[];
@@ -56,13 +57,13 @@ export class Engine {
   }
 
   /** Runs every part's code, builds the solids and checks them. Throws ModelError if the code is wrong. */
-  build(model: Model): Built {
+  build(model: Model, files: Files = new Map()): Built {
     const names = model.parts.map((part) => part.name);
     const twice = names.find((name, i) => names.indexOf(name) !== i);
     if (twice) throw new ModelError(`Two parts are called "${twice}". Give each part its own name.`);
 
     const params = Object.fromEntries(Object.entries(model.sliders).map(([name, slider]) => [name, slider.value]));
-    const builder = new Builder(this.wasm);
+    const builder = new Builder(this.wasm, undefined, files);
     try {
       const remarks: Remark[][] = model.parts.map(() => []);
       const shaped = model.parts.map((part, i) => {
@@ -108,6 +109,7 @@ export class Engine {
           checks: checkPiece(builder, fused, pose, ready, help, nameOf, place, posed),
           size: box.max.map((v, i) => v - box.min[i]!) as [number, number, number],
           volume: ready.volume(),
+          skin: ready.surfaceArea(),
           print: toMesh(ready, ownerOf),
           extra,
         };
@@ -144,6 +146,9 @@ export class Engine {
       builder.dispose();
     }
   }
+
+  /** Reads a model file made elsewhere. */
+  open(file: string, bytes: Uint8Array): Opened { return openFile(this.wasm, file, bytes); }
 
   /** What a part's code does, one change at a time, for people who watch while Claude is still writing it. */
   watch(look: Look): Watched { return watchPart(this.wasm, this.quickjs, look); }

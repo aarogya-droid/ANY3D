@@ -1,5 +1,6 @@
 import type { CrossSection, JoinType, Manifold, ManifoldToplevel, Vec2, Vec3 } from "manifold-3d";
 import type { ShapeNode } from "./library.ts";
+import { solidOf, type Files } from "./opened.ts";
 import { ModelError } from "./sandbox.ts";
 import { roundPath } from "./steps.ts";
 import { glyphs } from "./text.ts";
@@ -34,8 +35,12 @@ export class Builder {
   /** Fewer sides make round things rougher but quicker, for previews. */
   private readonly sides: number;
 
-  constructor(wasm: ManifoldToplevel, sides = 128) {
+  private readonly files: Files;
+  private readonly fromFile = new Map<string, Manifold>();
+
+  constructor(wasm: ManifoldToplevel, sides = 128, files: Files = new Map()) {
     this.wasm = wasm;
+    this.files = files;
     this.sides = sides;
   }
 
@@ -76,6 +81,7 @@ export class Builder {
       case "spin": return this.basic(outline().revolve(Math.min(96, this.sides), Math.min(360, n(node, "deg"))));
       case "ball": return this.basic(Manifold.sphere(n(node, "d") / 2, Math.min(this.sides, segments(n(node, "d") / 2))));
       case "rod": return this.basic(this.rod(points(node, 3) as Vec3[], n(node, "d"), n(node, "r")));
+      case "opened": return this.opened(String(node.id));
       case "hull": return this.keep(Manifold.hull(solids()));
       case "add": return this.keep(Manifold.union(solids()));
       case "cut": return this.keep(Manifold.difference(solids()));
@@ -119,6 +125,16 @@ export class Builder {
       }
       default: throw new ModelError(`Unknown 2D shape "${node.k}".`);
     }
+  }
+
+  /** A shape out of a file the person opened. */
+  private opened(id: string): Manifold {
+    const had = this.fromFile.get(id), shape = this.files.get(id);
+    if (had) return had;
+    if (!shape) throw new ModelError(`There's no opened file "${id}" in this project. Write the ID as plain text, such as opened("${[...this.files.keys()][0] ?? "abc"}"), and only use it in the project the file was opened in.`);
+    const solid = this.basic(solidOf(this.wasm, (made) => this.keep(made), shape));
+    this.fromFile.set(id, solid);
+    return solid;
   }
 
   private count(depth: number): void {

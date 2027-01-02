@@ -21,6 +21,7 @@ test.each<[string, Step[], number, number]>([
   ["bevels two edges", [{ kind: "bevel", edges: [[0, 0, 0.5], [1, 0, 0.5]], size: 6 }], FULL - 2 * 18 * 20, 4],
   ["drills a hole through", [{ kind: "hole", on: top, across: 5, deep: 1, head: 0, through: true }], FULL - Math.PI * 6.25 * 20, 3],
   ["hollows it out", [{ kind: "hollow", on: top, wall: 2 }], FULL - 36 * 26 * 18, 5],
+  ["cuts one hexagon through the middle", [{ kind: "lighten", on: top, size: 12, wall: 30, rim: 4 }], FULL - (Math.sqrt(3) / 2) * 144 * 20, 12],
   ["pulls a square out", [{ kind: "pull", on: front, shape: { type: "rectangle", w: 10, h: 10 }, by: 5 }], FULL + 500, 1],
   ["cuts a slot in", [{ kind: "pull", on: top, shape: { type: "slot", w: 20, h: 6 }, by: -4 }], FULL - (14 * 6 + Math.PI * 9) * 4, 3],
   ["cuts a drawing through", [{ kind: "pull", on: top, shape: { type: "drawn", points: [[0, 0], [10, 0], [0, 10]] }, by: -1, through: true }], FULL - 50 * 20, 1],
@@ -44,6 +45,28 @@ test.each<[string, Step[], number, number]>([
   expect(built.parts[0]!.remarks).toEqual([]);
   expect(Math.abs(volume(built) - expected)).toBeLessThan(slack);
   solid(built);
+});
+
+test("holes stay clear of edges, screw holes and what stands on the face", () => {
+  const plate = "return box(100, 60, 4).cut(cylinder(6, 20).move(-30, 0, -5)).add(box(8, 30, 20).move(25, 0, 0));", lighten: Step = { kind: "lighten", on: { at: [0.5, 0.3, 0], n: [0, 0, -1] }, size: 10, wall: 2, rim: 4 };
+  const before = engine.build(block([], plate)), after = engine.build(block([lighten], plate));
+  solid(after);
+  expect(after.parts[0]!.remarks).toEqual([]);
+  expect(volume(after)).toBeLessThan(volume(before) * 0.75);
+  const places = ({ mesh }: Built) => Array.from({ length: mesh.positions.length / 3 }, (_, i) => [...mesh.positions.slice(i * 3, i * 3 + 3)].map((v) => Math.round(v * 100) / 100) as Vec3);
+  const old = new Set(places(before).map(String)), fresh = places(after).filter((place) => !old.has(String(place)));
+  expect(fresh.length).toBeGreaterThan(100);
+  for (const [x, y] of fresh) {
+    expect(Math.min(50 - Math.abs(x), 30 - Math.abs(y)), "the edge").toBeGreaterThan(3.9);
+    expect(Math.hypot(x + 30, y) - 3, "the screw hole").toBeGreaterThan(3.9);
+    expect(Math.hypot(Math.max(0, Math.abs(x - 25) - 4), Math.max(0, Math.abs(y) - 15)), "the block").toBeGreaterThan(3.9);
+  }
+});
+
+test("says so when there's no room for holes, and leaves the part alone", () => {
+  const built = engine.build(block([{ kind: "lighten", on: top, size: 60, wall: 3, rim: 14 }]));
+  expect(built.parts[0]!.remarks[0]).toMatchObject({ skipped: true, text: expect.stringContaining("no room") });
+  expect(volume(built)).toBeCloseTo(FULL, 0);
 });
 
 test("adds text and keeps the part in one piece", () => {
@@ -172,6 +195,7 @@ test("a path or spun shape that can't be made says why", () => {
 });
 
 test.each<Step>([
+  { kind: "lighten", on: top, size: 14, wall: 2.5, rim: 5 },
   { kind: "spin", on: top, points: [[10, 0], [6.5, 8], [0, 24]], smooth: true },
   { kind: "spin", on: front, points: [[14, 0], [0, 7]], cut: true },
   { kind: "path", spots: [spot(0.1), spot(0.9)], shape: { type: "circle", d: 8 }, rise: 20, bend: 10 },
@@ -182,7 +206,7 @@ test.each<Step>([
   { kind: "resize", x: 50, y: 100, z: 200 },
 ])("a saved step opens in the editor and saves the same again: $kind", (step) => {
   const { tool, values } = readStep(step)!, points = step.kind === "spin" ? step.points : [];
-  expect(makeStep(tool.id, values, { on: step.kind === "spin" ? step.on : undefined, points, spots: step.kind === "path" ? step.spots : [] })).toEqual(step);
+  expect(makeStep(tool.id, values, { on: step.kind === "spin" || step.kind === "lighten" ? step.on : undefined, points, spots: step.kind === "path" ? step.spots : [] })).toEqual(step);
 });
 
 test("an exact size stays the same when a slider changes the part", () => {

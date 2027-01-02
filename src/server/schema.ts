@@ -44,6 +44,7 @@ export const StepInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("round"), edges: z.array(at).min(1).max(40), size: mm(0.2, 100), off }),
   z.object({ kind: z.literal("bevel"), edges: z.array(at).min(1).max(40), size: mm(0.2, 100), off }),
   z.object({ kind: z.literal("hollow"), on: Spot.describe("The side to open"), wall: mm(0.4, 50), off }),
+  z.object({ kind: z.literal("lighten"), on: Spot.describe("A flat place with the wall to cut through behind it"), size: mm(3, 100).describe("How wide the holes are"), wall: mm(0.8, 50).describe("What stays between the holes"), rim: mm(0.8, 100).describe("What stays along edges, screw holes and things that stand there"), off }),
   z.object({ kind: z.literal("move"), x: mm(-500, 500), y: mm(-500, 500), z: mm(-500, 500), off }),
   z.object({ kind: z.literal("turn"), x: mm(-360, 360), y: mm(-360, 360), z: mm(-360, 360), off }),
   z.object({ kind: z.literal("resize"), x: mm(0.5, 1000), y: mm(0.5, 1000), z: mm(0.5, 1000), mm: z.boolean().optional().describe("true: x, y and z are the part's new size in mm. Otherwise they're percent, 5 or more"), off })

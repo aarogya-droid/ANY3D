@@ -1,6 +1,8 @@
 import type { Built, Model } from "../engine/engine.ts";
+import { plastic } from "../engine/checks.ts";
 import { toBase64 } from "../engine/files.ts";
 import { renderCard } from "../engine/render.ts";
+import { opensFiles, packShape, unpackShape, type Files } from "../engine/opened.ts";
 import { ModelError } from "../engine/sandbox.ts";
 import type { Vec3 } from "../engine/vec.ts";
 
@@ -10,8 +12,8 @@ export interface Saved {
   selected: string | null; spot: TappedSpot | null; undo: number | null; redo: number | null;
   model: Model; outcome: Outcome;
 }
-/** `failed` are print checks like "warn walls". `helped` only passed because we added supports or a rim. Older versions don't have it. */
-export interface Outcome { result: Built["result"]; failed: string[]; helped?: string[]; prints: Record<string, string> }
+/** `failed` are print checks like "warn walls". `helped` only passed because we added supports or a rim. Older versions don't have it, and no `plastic` either. */
+export interface Outcome { result: Built["result"]; failed: string[]; helped?: string[]; prints: Record<string, string>; /** Grams, printed solid and the usual way. */ plastic?: [number, number] }
 /** Where on a part someone tapped: along its box from 0 to 1, in mm, and which way that face points. */
 export interface TappedSpot { at: Vec3; n: Vec3; point: Vec3; edge: boolean }
 export interface Link { model: string; version: number; format: "stl" | "3mf"; part: string | null; supports: boolean }
@@ -20,6 +22,8 @@ export interface Project { id: string; name: string; folder: string | null; when
 
 /** Building is what costs money, so builds are limited per person and in total. Watching Claude write asks for many small ones. */
 const LIMITS = { build: { perMinute: 60, perDay: 600, everyonePerDay: 5000 }, watch: { perMinute: 240, perDay: 6000, everyonePerDay: 60_000 } };
+/** One row in D1 can be 2 MB. */
+const FILE_CHUNK = 1_000_000;
 const LINK_LIFE = 60 * 60;
 const MOST_FOLDERS = 100;
 /** People get the newest ones. Older ones can still be found by searching. */
@@ -34,7 +38,7 @@ export async function addPerson(db: D1Database, share: boolean): Promise<string>
 export function outcomeOf(built: Built): Outcome {
   const checks = built.pieces.flatMap((piece) => piece.checks), named = (found: typeof checks, how: (check: (typeof checks)[number]) => string) => [...new Set(found.map((check) => `${how(check)} ${check.id}`))];
   const failed = named(checks.filter((check) => check.result !== "pass"), (check) => check.result), helped = named(checks.filter((check) => check.helped), () => "helped");
-  return { result: built.result, failed, helped, prints: Object.fromEntries(built.parts.map((part) => [part.name, part.fingerprint])) };
+  return { result: built.result, failed, helped, prints: Object.fromEntries(built.parts.map((part) => [part.name, part.fingerprint])), plastic: plastic(built.pieces) };
 }
 
 const pictureOf = (built: Built) => toBase64(renderCard(built.mesh, built.parts.map((part) => part.color)));
@@ -43,15 +47,40 @@ const pictureOf = (built: Built) => toBase64(renderCard(built.mesh, built.parts.
 
 const NEW_VERSION = "INSERT INTO versions (model, version, parent, design, outcome, made_by, label)";
 
-export async function saveNew(db: D1Database, owner: string, model: Model, built: Built, madeBy: "claude" | "hand" = "claude", folder: string | null = null): Promise<{ id: string; version: number }> {
-  const id = shortId(10), label = madeBy === "claude" ? "Made by Baldwin" : "Started by hand";
+export async function saveNew(db: D1Database, owner: string, model: Model, built: Built, { madeBy = "claude", label = madeBy === "claude" ? "Made by Baldwin" : "Started by hand", folder = null, files }: { madeBy?: "claude" | "hand"; label?: string; folder?: string | null; files?: Files } = {}): Promise<{ id: string; version: number }> {
+  const id = shortId(10);
   const inFolder = folder && (await folderNamed(db, owner, folder));
   await db.batch([
     db.prepare("INSERT INTO models (id, owner, name, folder, newest, head, picture) VALUES (?, ?, ?, ?, 1, 1, ?)").bind(id, owner, model.name, inFolder, pictureOf(built)),
     db.prepare(`${NEW_VERSION} VALUES (?, 1, NULL, ?, ?, ?, ?)`).bind(id, JSON.stringify(model), JSON.stringify(outcomeOf(built)), madeBy, label),
+    ...[...(files ?? [])].flatMap(([file, shape]) => inChunks(packShape(shape), FILE_CHUNK).map((data, chunk) => db.prepare("INSERT INTO files (id, chunk, model, data) VALUES (?, ?, ?, ?)").bind(file, chunk, id, data))),
   ]);
   return { id, version: 1 };
 }
+
+/** The opened files that a model's code uses. They belong to one project, so other projects can't reach them. */
+export async function filesOf(db: D1Database, id: string, model: Pick<Model, "parts">): Promise<Files> {
+  const files = new Map<string, ReturnType<typeof unpackShape>>();
+  for (const file of new Set(model.parts.flatMap((part) => opensFiles(part.code)))) {
+    const { results } = await db.prepare("SELECT data FROM files WHERE model = ? AND id = ? ORDER BY chunk").bind(id, file).all<{ data: string }>();
+    if (results.length) files.set(file, unpackShape(results.map((row) => row.data).join("")));
+  }
+  return files;
+}
+
+/** Keeps one piece of a file that's on its way in, and hands over all of them once the last one is here. */
+export async function addUpload(db: D1Database, owner: string, id: string, chunk: number, chunks: number, data: string): Promise<string[] | null> {
+  // One file at a time. Whatever was left behind by an earlier try goes.
+  if (chunk === 0) await db.prepare("DELETE FROM uploads WHERE owner = ? OR created_at < datetime('now', '-1 day')").bind(owner).run();
+  await db.prepare("INSERT INTO uploads (owner, id, chunk, data) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data").bind(owner, id, chunk, data).run();
+  if (chunk < chunks - 1) return null;
+  const { results } = await db.prepare("SELECT data FROM uploads WHERE owner = ? AND id = ? ORDER BY chunk").bind(owner, id).all<{ data: string }>();
+  await db.prepare("DELETE FROM uploads WHERE owner = ?").bind(owner).run();
+  if (results.length !== chunks) throw new ModelError("The file didn't arrive in one piece. Try again.");
+  return results.map((row) => row.data);
+}
+
+const inChunks = (text: string, size: number) => Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
 
 /** Adds a version made from the one in use. Versions are never changed, so undo always works. */
 export async function saveNext(db: D1Database, before: Saved, model: Model, built: Built, madeBy: "claude" | "hand", label: string): Promise<number> {
@@ -209,6 +238,6 @@ export async function saveAnswer(db: D1Database, person: string, model: string, 
 }
 
 /** Random letters and digits without look-alikes. Every character adds 5 bits. */
-function shortId(length: number): string {
+export function shortId(length: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(length)), (byte) => "abcdefghjkmnpqrstuvwxyz023456789"[byte % 32]).join("");
 }

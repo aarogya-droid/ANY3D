@@ -332,10 +332,10 @@ function faceAt(hit: Hit): { middle: Vec3; n: Vec3; x: Vec3; y: Vec3; right: num
   return { middle, n, x, y, right: tidy(-(low[0] + high[0]) / 2), up: tidy(-(low[1] + high[1]) / 2) };
 }
 
-/** Puts a tool's shape where someone tapped. */
+/** Puts a tool's shape where someone tapped. The middle of a face can lie over a hole, so tools that need a wall there use the tap itself. */
 function place(now: Active, hit: Hit): void {
   const { middle, n, right, up } = faceAt(hit), { needs } = now.tool;
-  now.place = { part: hit.part, triangle: hit.triangle, middle: needs === "place" ? hit.point : middle, n, ...(needs === "draw" && { start: [right, up] }) };
+  now.place = { part: hit.part, triangle: hit.triangle, middle: needs === "place" || now.tool.id === "lighten" ? hit.point : middle, n, ...(needs === "draw" && { start: [right, up] }) };
   if ("right" in now.values) Object.assign(now.values, { right, up });
   if (needs === "draw") now.points = [[0, 0]];
 }
@@ -472,7 +472,7 @@ function drawExtras(): void {
     }
     case "face": case "draw": {
       if (!active.place) return;
-      if (tool.id === "hollow") return scene.face(scene.edges.face(active.place.triangle));
+      if (tool.id === "hollow" || tool.id === "lighten") return scene.face(scene.edges.face(active.place.triangle));
       const point = pointOf(active), way = active.place.n, far = through(shown.parts[active.place.part]!.box, point, way);
       if (tool.id === "hole") return scene.preview(...holePreview(n("across"), values.through ? far : n("deep"), values.sunk ? n("head") : 0, point, way));
       if (tool.id === "spin") return scene.preview(spinPreview(points, values.smooth === true, values.way === "in", point, way));

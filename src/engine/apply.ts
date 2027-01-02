@@ -49,6 +49,7 @@ export function applyStep(builder: Builder, solid: Manifold, step: Step, others:
     }
     case "round": case "bevel": return soften(builder, solid, box, step.edges, step.size, step.kind === "round");
     case "hollow": return hollow(builder, solid, box, step.on, step.wall);
+    case "lighten": return lighten(builder, solid, box, step);
     case "move": case "turn": case "resize": case "row": case "ring": case "mirror": {
       const copies = placements(step, box).map((matrix) => keep(solid.transform(matrix)));
       return copies.length === 1 ? copies[0]! : keep(builder.wasm.Manifold.union(copies));
@@ -121,6 +122,41 @@ function hollow(builder: Builder, solid: Manifold, box: Box, on: Spot, wall: num
   if (top.isEmpty()) throw new ModelError("That side is too narrow to open. Tap a bigger side.");
   const mouth = keep(keep(top.extrude(wall + 1)).translate(0, 0, -wall - 0.05));
   return keep(solid.subtract(keep(keep(room.add(mouth)).transform(turn))));
+}
+
+const MOST_HOLES = 1500;
+
+/**
+ * Cuts a honeycomb through the wall behind a face. Holes only go where the wall is solid all the way through
+ * and nothing stands on either side of it, so screw holes, ribs and edges keep their plastic.
+ */
+function lighten(builder: Builder, solid: Manifold, box: Box, { on, size, wall, rim }: Extract<Step, { kind: "lighten" }>): Manifold {
+  const keep = <T extends { delete(): void }>(made: T) => builder.keep(made), { CrossSection } = builder.wasm, near = 0.05;
+  const { point, n } = findFace(solid, box, on), turn = onFace(n, point), flat = keep(solid.transform(inverse(turn)));
+  const thick = -Math.max(...flat.rayCast([0, 0, 1e-3], [0, 0, -across(box)]).filter((hit) => hit.crossing < 0).map((hit) => hit.position[2]));
+  if (!(thick > 3 * near)) throw new ModelError("There's no wall behind that spot. Tap a flat place with plastic behind it.");
+  const layers = Math.min(24, Math.max(3, Math.ceil(thick))), cut = (z: number) => keep(flat.slice(z));
+  const through = keep(CrossSection.intersection(Array.from({ length: layers }, (_, i) => cut(-near - ((thick - 2 * near) * i) / (layers - 1)))));
+  const beside = keep(CrossSection.union([cut(near), cut(-thick - near)]));
+  const room = keep(keep(through.offset(-rim, "Round", 2, 32)).subtract(keep(beside.offset(rim, "Round", 2, 32))));
+  const none = () => new ModelError("There's no room for holes there. Try smaller holes or a thinner solid edge, or use a bigger face.");
+  if (room.isEmpty()) throw none();
+
+  // Holes with a corner at the top need no supports when the face stands upright.
+  const { min, max } = room.bounds(), every = size + wall, rise = (every * Math.sqrt(3)) / 2, middle = [(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2] as const;
+  const rows = Math.ceil((max[1]! - min[1]!) / 2 / rise), columns = Math.ceil((max[0]! - min[0]!) / 2 / every) + 1;
+  if ((2 * rows + 1) * (2 * columns + 1) > MOST_HOLES) throw new ModelError("That would be too many holes. Make them bigger.");
+  const cells: Vec2[][] = [];
+  for (let row = -rows; row <= rows; row++) for (let column = -columns; column <= columns; column++) {
+    const x = middle[0] + (column + (row % 2 ? 0.5 : 0)) * every, y = middle[1] + row * rise;
+    cells.push(Array.from({ length: 6 }, (_, i): Vec2 => { const a = ((i * 60 + 30) * Math.PI) / 180; return [x + (size / Math.sqrt(3)) * Math.cos(a), y + (size / Math.sqrt(3)) * Math.sin(a)]; }));
+  }
+  // At the rim only part of a hole fits. Slivers and tiny ones aren't worth the walls around them.
+  const soft = Math.min(1, size / 6), fits = keep(room.intersect(keep(new CrossSection(cells))));
+  const whole = keep(keep(fits.offset(-soft, "Round", 2, 24)).offset(soft, "Round", 2, 24)).decompose().map(keep), worth = whole.filter((hole) => hole.area() > 0.3 * size * size);
+  if (!worth.length) throw none();
+  const drill = keep(keep(keep(CrossSection.union(worth)).extrude(thick + 2 * near)).translate(0, 0, -thick - near));
+  return keep(solid.subtract(keep(drill.transform(turn))));
 }
 
 /** Manifold's own way of growing a shape takes about 2 ms per triangle, so only small shapes use it. */

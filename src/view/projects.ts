@@ -1,3 +1,4 @@
+import { toBase64 } from "../engine/files.ts";
 import { app, askClaude, call, go, isFull, wordsOf } from "./host.ts";
 import type { Project, ProjectList, Shown } from "./shown.ts";
 import { $, appear, button, fill, h, icon, ICONS, type Child } from "./ui.ts";
@@ -6,6 +7,8 @@ const FEEDBACK = "https://github.com/aarogya-droid/ANY3D/issues/new";
 const IDEAS = ["a cool holder for my headphones", "a stand for my phone", "a name sign for my desk", "a box with a lid for dice", "something to keep my cables tidy"];
 
 let list: ProjectList = { folders: [], projects: [], total: 0 }, folder: string | null = null, find = "", note = "", loaded = false;
+/** What's being opened, in words, while a file is on its way to the server. */
+let opening = "";
 let menu: string | null = null, sure: string | null = null, adding = false, renaming = false, starting = false;
 const pictures = new Map<string, string>();
 /** Set when the cards should come in one after another: a screen or folder was just opened. */
@@ -71,12 +74,14 @@ function draw(): void {
           button("Rename", () => { renaming = true; draw(); }, { "data-key": "rename-folder" }),
           button(sure === "folder" ? "Yes, remove it" : "Remove folder", () => { if (sure === "folder") void change(() => call("change_folder", { name: folder, remove: true })); else { sure = "folder"; draw(); } }, { "data-key": "remove-folder", class: sure === "folder" ? "danger" : "" })),
         h("label", { class: "find" }, icon(ICONS.find, 18), h("input", { type: "search", placeholder: "Search", "aria-label": "Search projects", value: find, "data-key": "find", onChange: search, onInput: searchSoon })),
-        h("button", { type: "button", class: "main", "data-key": "new", "aria-expanded": String(starting), onClick: () => { starting = !starting; draw(); appear($("projects").querySelectorAll(".ideas")); } }, "New design")),
+        h("button", { type: "button", class: "main", "data-key": "new", "aria-expanded": String(starting), onClick: () => { starting = !starting; draw(); appear($("projects").querySelectorAll(".ideas")); } }, "New design"),
+        h("button", { type: "button", "data-key": "open-file", disabled: !!opening, onClick: pickFile }, "Open a file")),
       sure === "folder" && h("p", { class: "soft" }, "The projects in it stay. They move to All projects."),
+      opening && h("p", { class: "soft", role: "status" }, opening),
       note && h("p", { class: "note", role: "alert" }, note),
       starting && newDesign(),
       h("div", { class: "cards" }, ...shown.map(card)),
-      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Tell Baldwin what you'd like to make, or press New design."),
+      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Tell Baldwin what you'd like to make, press New design, or open an STL or 3MF file you already have."),
       h("p", { class: "feedback" }, button("Give feedback on GitHub", () => void feedback(), { "data-key": "feedback" }))));
   if (fresh && loaded) { appear($("projects").querySelectorAll(".cards > article"), 45); fresh = false; }
 }
@@ -129,6 +134,42 @@ function newDesign(): Child {
     h("div", {}, ...IDEAS.map((idea) => button(idea.charAt(0).toUpperCase() + idea.slice(1), () => void ask(idea), { "data-key": idea }))),
     h("p", {}, "Rather build it yourself?"),
     button("Start with a plain block", () => void change(async () => { const { model_id } = await call<Shown>("start_project", { name: "My design", ...(folder !== null && { folder }) }); starting = false; go.project(model_id); }), { "data-key": "by-hand" }));
+}
+
+/** As many bytes as fit in one message. Three bytes become four letters, so this has to divide by three. */
+const PIECE = 72_000, MOST = 30_000_000;
+
+function pickFile(): void {
+  const input = h("input", { type: "file", accept: ".stl,.3mf,model/stl,model/3mf" });
+  input.addEventListener("change", () => { if (input.files?.[0]) void openFile(input.files[0]); });
+  input.click();
+}
+
+/** Sends a model file to the server, which makes a project of it, and opens that. */
+async function openFile(file: File): Promise<void> {
+  const tell = (text: string) => { opening = text; draw(); };
+  note = "";
+  starting = false;
+  try {
+    if (!/\.(stl|3mf)$/i.test(file.name)) throw new Error("Only STL and 3MF files can be opened. Most 3D programs can save or export as one of those.");
+    if (file.size > MOST) throw new Error(`This file is too big. The most is ${MOST / 1e6} MB. Save it with less detail first.`);
+    if (!file.size) throw new Error("This file is empty.");
+    tell(`Opening ${file.name}…`);
+    const bytes = new Uint8Array(await file.arrayBuffer()), chunks = Math.ceil(bytes.length / PIECE), upload = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => (byte % 36).toString(36)).join("");
+    let model_id = "";
+    for (let chunk = 0; chunk < chunks; chunk++) {
+      if (chunk === chunks - 1) tell(`Checking ${file.name}. A detailed model can take a while…`);
+      else if (chunk && chunk % 10 === 0) tell(`Opening ${file.name}, ${Math.round((chunk / chunks) * 100)}%…`);
+      ({ model_id } = await call<{ model_id: string }>("send_file", { upload, name: file.name, chunk, chunks, data: toBase64(bytes.subarray(chunk * PIECE, (chunk + 1) * PIECE)), ...(folder !== null && { folder }) }));
+    }
+    opening = "";
+    // Someone may have opened another project in the meantime. Then the new one waits in the list.
+    if (!$("projects").hidden) go.project(model_id);
+  } catch (error) {
+    opening = "";
+    note = wordsOf(error, "The file couldn't be opened. Try again.");
+    draw();
+  }
 }
 
 /** "Today", "Yesterday", or a short date. The server's times are in UTC. */
