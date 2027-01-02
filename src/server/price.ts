@@ -50,7 +50,7 @@ export async function priceOf(key: string, built: Built, shop = SHOP): Promise<P
  * Where the 1 to 10 answers go so the maker of this app can read them: the "pre-filled link" of a Google Form,
  * made with the words SCORE and PRICE typed in as the two answers. Empty means they stay where the app runs.
  */
-export const FORM: string = "";
+export const FORM: string = "https://docs.google.com/forms/d/e/1FAIpQLScAY2cotGVRSnsx-39hRc8kiSSRxVw9_paChuwJT5D7DkS1KQ/viewform?usp=pp_url&entry.485623631=SCORE&entry.2089894940=PRICE";
 
 /** Sends only the number and the price. Says whether it arrived. */
 export async function tellMaker(score: number, usd: number, form = FORM): Promise<boolean> {
