@@ -55,10 +55,66 @@ test.each(["legacy", { pin: "2026-07-28" }] as const)("Claude finds the tools (p
     expect(tool.title, tool.name).toBeTruthy();
     expect(tool.annotations?.readOnlyHint, tool.name).toBeTypeOf("boolean");
   }
-  const { contents } = await client.readResource({ uri: "ui://any3d/model.html" });
-  expect(contents[0]!.mimeType).toBe("text/html;profile=mcp-app");
-  expect((contents[0]!._meta?.ui as any).preferredDisplayMode).toBe("fullscreen");
+  // Claude's app keeps a view by its address, so that has a number in it that changes with the view. Older addresses still work.
+  const [address, ...others] = new Set(tools.flatMap((tool) => (tool._meta?.ui as any)?.resourceUri ?? [])) as Set<string>;
+  expect(address).toMatch(/^ui:\/\/any3d\/view-[a-z0-9]+\.html$/);
+  expect(others).toEqual([]);
+  for (const uri of [address!, "ui://any3d/model.html"]) {
+    const { contents } = await client.readResource({ uri });
+    expect(contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app", text: expect.stringContaining("<title>ANY3D</title>") });
+    expect((contents[0]!._meta?.ui as any).preferredDisplayMode).toBe("fullscreen");
+  }
   await client.close();
+});
+
+const second = () => new Promise((done) => setTimeout(done, 1100));
+
+test("an empty page hears what Claude writes, finds what it made and sees its changes, and nobody else does", async () => {
+  const [[client], [other]] = await Promise.all([openClient(), openClient()]), mine = (name: string, args = {}) => call(name, args, client);
+  const follow = async (args = {}, from = client) => (await call("follow_design", args, from)).data, share = async (id: string, args: object) => (await mine("share_progress", { call: id, ...args })).data.wanted;
+  const parts = [{ name: "block", code: "return box(40, 30, 20);" }], list = async () => (await mine("list_projects")).data.projects.length;
+  expect(await share("abcdefgh01", { input: { name: "Too early" } })).toBe(false);
+  const { since, ...news } = await follow();
+  expect(news).toEqual({});
+
+  expect(await share("abcdefgh02", { input: { name: "Block", parts } })).toBe(true);
+  expect((await follow({ since })).writing).toEqual({ call: "abcdefgh02", step: 1, input: { name: "Block", parts }, whole: false, stopped: "" });
+  expect(await follow({ since, call: "abcdefgh02", step: 1 })).toEqual({ since });
+  expect(await share("abcdefgh02", { stopped: "A mistake" })).toBe(true);
+  expect((await follow({ since, call: "abcdefgh02", step: 1 })).writing).toMatchObject({ step: 2, stopped: "A mistake" });
+  // Too much to pass on. The page finds it once it's saved.
+  expect(await share("abcdefgh03", { input: { name: "x".repeat(100_000) } })).toBe(false);
+  expect(await follow({ since }, other)).toEqual({ since });
+  expect(await list()).toBe(0);
+
+  // The database keeps whole seconds.
+  await second();
+  const late = (await follow()).since;
+  await second();
+  await mine("start_project", { name: "By hand" });
+  expect(await follow({ since: late, asked: true })).toEqual({ since: late });
+  const { model_id } = (await mine("make_model", { name: "Tray", parts })).data;
+  expect(await follow({ since: late, asked: true })).toEqual({ since: late, made: { model_id, version: 1, input: { name: "Tray", sliders: {}, parts } } });
+  // Nobody asked for it here, so it belongs to an earlier question. One that was already being written does too.
+  expect(await follow({ since: late })).toEqual({ since: late });
+  await mine("make_model", { name: "Block", parts });
+  expect(await follow({ since: late, asked: true })).toEqual({ since: late });
+  expect(await follow({ since: late, asked: true }, other)).toEqual({ since: late });
+  // The same name, but asked for again from here.
+  const taller = { name: "Block", parts: [{ name: "block", code: "return box(40, 30, 50);" }] };
+  await share("abcdefgh05", { input: taller, whole: true });
+  expect((await follow({ since: late, asked: true })).made).toBeUndefined();
+  const again = (await mine("make_model", taller)).data.model_id;
+  expect((await follow({ since: late, asked: true })).made).toMatchObject({ model_id: again, version: 1 });
+
+  await mine("edit_by_hand", { model_id, version: 1, change: { do: "part", part: "block", color: "#5b93dd" } });
+  expect(await follow({ since: late, model_id, version: 1 })).toEqual({ since: late });
+  await share("abcdefgh04", { input: { model_id, plan: "Lower" } });
+  expect((await follow({ since: late, model_id, version: 1 })).writing).toMatchObject({ call: "abcdefgh04" });
+  await mine("edit_model", { model_id, parts: [{ name: "block", code: "return box(40, 30, 10);" }] });
+  expect((await follow({ since: late, model_id, version: 1 })).made).toEqual({ model_id, version: 3 });
+  expect((await follow({ since: late, model_id, version: 1 }, other)).made).toBeUndefined();
+  await Promise.all([client.close(), other.close()]);
 });
 
 test("make, look, tap, change, download", async () => {

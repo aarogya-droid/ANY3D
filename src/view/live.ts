@@ -27,8 +27,8 @@ interface Session {
   followed: boolean;
   changing: boolean;
   bench: Bench | undefined;
-  /** For a change: how the model was. Undefined while it's loading, null when it couldn't be. */
-  before: Shown | null | undefined;
+  /** For a change: how the model was. Undefined until it's asked for, null while it's loading or when it couldn't be. */
+  before: Shown | null | undefined; loading: boolean;
   /** `complete` means no more jobs will come. */
   jobs: Job[]; complete: boolean; params: string; removed: string[];
   /** What's still to be shown, and about how long it takes. */
@@ -69,22 +69,23 @@ const inSight = () => new Promise<void>((resolve) => {
 
 // What main.ts passes on from Claude
 
-/** Claude's request so far. `whole` means it's finished. */
-export function hear(input: Input, whole: boolean): void {
+/** Claude's request so far. `whole` means it's finished, and `sure` that it isn't from an old chat. */
+export function hear(input: Input, whole: boolean, sure = !whole): void {
   clearTimeout(soon);
+  if (text(input.name)) $<HTMLInputElement>("name").value = text(input.name);
   if (!on) {
     const changing = "model_id" in input, news = Object.keys(input).some((key) => key !== "model_id");
     // Opening a model without changes has nothing to watch.
     if (changing && !news) return;
     // Old chats send everything at once. A short wait tells them apart from Claude still being at work.
-    if (whole) {
+    if (!sure) {
       // The model as it was has to be loaded before the change is saved. In an old chat the result is
       // right behind, and then this isn't needed.
       if (changing) soonBefore = window.setTimeout(() => { early = call<Shown>("open_view", { model_id: text(input.model_id) }); early.catch(() => {}); }, 100);
       soon = window.setTimeout(() => start(input, true, changing), 700);
       return;
     }
-    start(input, false, changing);
+    start(input, whole, changing);
   }
   on!.input = input;
   on!.whole ||= whole;
@@ -118,8 +119,17 @@ export async function finish(which: { model_id: string; version: number }): Prom
   }
 }
 
-/** Claude stopped, or its try had a mistake in it. What was built so far stays in view. */
-export function stop(message: string): void {
+/** Shows how a model was built that's finished already, for a page that heard nothing of it before. */
+export function replay(input: Input, which: { model_id: string; version: number }): Promise<void> {
+  leave();
+  hear(input, true, true);
+  return finish(which);
+}
+
+export const isOn = (): boolean => !!on;
+
+/** Claude stopped, or its try had a mistake in it. What was built so far stays in view. `again` is for people who'd rather start over. */
+export function stop(message: string, again?: () => void): void {
   clearTimeout(soon);
   clearTimeout(soonBefore);
   const session = on;
@@ -131,12 +141,15 @@ export function stop(message: string): void {
   $("live").dataset.result = "fail";
   const { before } = session;
   if (before) fill($("live-buttons"), button("Open it as it was", () => { leave(); void editor.open({ model_id: before.model_id }); }));
+  else if (again) fill($("live-buttons"), button("Start over", again));
 }
 
 /** Leaves without waiting for anything, such as when someone opens their projects. */
 export function leave(): void {
   clearTimeout(soon);
   clearTimeout(soonBefore);
+  // A page can watch more than one request, and the next may be about another model.
+  early = undefined;
   if (!on) return;
   cancelAnimationFrame(on.frame);
   clearTimeout(on.timer);
@@ -157,7 +170,7 @@ function start(input: Input, whole: boolean, changing: boolean): void {
   const scene = editor.stage(), now = performance.now();
   editor.watching(true);
   const session: Session = on = {
-    input, whole, followed: !whole, changing, bench: scene && new Bench(scene, calm()), before: changing ? undefined : null, jobs: [], complete: false, params: "{}", removed: [], queue: [], act: undefined, at: 0,
+    input, whole, followed: !whole, changing, bench: scene && new Bench(scene, calm()), before: changing ? undefined : null, loading: false, jobs: [], complete: false, params: "{}", removed: [], queue: [], act: undefined, at: 0,
     asking: false, failures: 0, done: undefined, doneAt: 0, phase: "building", busyAt: now, last: now, frame: 0, timer: 0,
   };
   fill($("story"));
@@ -206,9 +219,8 @@ function addOthers(session: Session): void {
 }
 
 /** For a change, people first see the model as it is, and what the critic said about it. */
-let loading = false;
 async function loadBefore(session: Session): Promise<void> {
-  loading = true;
+  session.loading = true;
   try {
     const shown = await (early ?? call<Shown>("open_view", { model_id: text(session.input.model_id) })), mesh = await editor.meshOf(shown);
     if (on !== session) return;
@@ -222,14 +234,14 @@ async function loadBefore(session: Session): Promise<void> {
   } catch (error) {
     console.error(error);
   } finally {
-    loading = false;
+    session.loading = false;
   }
   if (on === session) void next(session);
 }
 
 /** Asks the server about the next bit of code. One question at a time, always about the newest text. */
 async function next(session: Session): Promise<void> {
-  if (on !== session || session.asking || session.failures >= ENOUGH || session.phase !== "building" || (session.changing && (loading || session.before === undefined))) return;
+  if (on !== session || session.asking || session.failures >= ENOUGH || session.phase !== "building" || (session.changing && (session.loading || session.before === undefined))) return;
   addOthers(session);
   const job = session.jobs.find((one) => !one.finished);
   if (!job) return;

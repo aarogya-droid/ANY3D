@@ -128,6 +128,23 @@ export async function shownVersion(db: D1Database, owner: string, id: string, op
   return row?.version ?? opened;
 }
 
+/** The newest model Claude made for someone after a moment, in milliseconds. Ones started by hand or from a file don't count. */
+export async function madeSince(db: D1Database, owner: string, since: number): Promise<string | null> {
+  const from = new Date(since).toISOString().slice(0, 19).replace("T", " ");
+  // The first date is there for speed: it has an index, and nothing new can be older than that.
+  const row = await db.prepare(
+    `SELECT m.id FROM models m JOIN versions v ON v.model = m.id AND v.version = 1
+     WHERE m.owner = ? AND m.updated_at > ? AND v.created_at > ? AND v.made_by = 'claude' ORDER BY v.created_at DESC, m.rowid DESC LIMIT 1`,
+  ).bind(owner, from, from).first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/** The newest version Claude made of a model after the one that's given. */
+export async function changedSince(db: D1Database, owner: string, id: string, version: number): Promise<number | null> {
+  const row = await db.prepare("SELECT MAX(v.version) AS version FROM versions v JOIN models m ON m.id = v.model WHERE m.id = ? AND m.owner = ? AND v.version > ? AND v.made_by = 'claude'").bind(id, owner, version).first<{ version: number | null }>();
+  return row?.version ?? null;
+}
+
 export async function history(db: D1Database, id: string): Promise<Past[]> {
   const { results } = await db.prepare("SELECT version, label, made_by AS by, created_at AS \"when\" FROM versions WHERE model = ? ORDER BY version DESC LIMIT 100").bind(id).all<Past>();
   return results;

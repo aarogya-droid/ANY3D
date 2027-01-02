@@ -49,7 +49,7 @@ export const ICONS = {
   shown: "M2.500 12S6 6 12 6s9.500 6 9.500 6S18 18 12 18s-9.500-6-9.500-6zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
   hidden: "M4 4l16 16M9.500 6.400A9 9 0 0 1 12 6c6 0 9.500 6 9.500 6a16 16 0 0 1-3 3.500M6 8.200A16 16 0 0 0 2.500 12S6 18 12 18a9 9 0 0 0 3.500-.7",
   bigger: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7", smaller: "M13 5v6h6M11 19v-6H5M13 11l7-7M11 13l-7 7", back: "M15 5l-7 7 7 7",
-  good: "M5 12.500l4.500 4.500L19 7.500", care: "M12 6v7M12 17.500h.01", bad: "M7 7l10 10M17 7 7 17",
+  good: "M5 12.500l4.500 4.500L19 7.500", care: "M12 6v7M12 17.500h.01", bad: "M7 7l10 10M17 7 7 17", send: "M12 19V5M6 11l6-6 6 6",
 };
 
 /** Parts without a piece of their own are printed as "main", or as no name at all in a price. People need a real name. */

@@ -26,10 +26,16 @@ async function call(name: string, args: Record<string, unknown> = {}, from = cli
 const box = { name: "Block", parts: [{ name: "block", code: "return box(40, 30, 20);" }] };
 
 test("it has the 3D view and the tools", async () => {
-  const names = (await client.listTools()).tools.map((tool) => tool.name);
-  expect(names).toEqual(expect.arrayContaining(["make_model", "edit_model", "print_price", "save_files", "open_file", "send_file", "get_file", "get_price", "rate_price"]));
-  const view: any = await client.readResource({ uri: "ui://any3d/model.html" });
-  expect(view.contents[0].text).toContain("<title>ANY3D</title>");
+  const { tools } = await client.listTools();
+  expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["make_model", "edit_model", "print_price", "save_files", "open_file", "send_file", "get_file", "get_price", "rate_price"]));
+  const { resourceUri: uri } = tools.find((tool) => tool.name === "make_model")!._meta!.ui as { resourceUri: string };
+  for (const address of [uri, "ui://any3d/model.html"]) expect(((await client.readResource({ uri: address })) as any).contents[0].text).toContain("<title>ANY3D</title>");
+});
+
+test("one view hears what another one passes on", async () => {
+  const { since } = (await call("follow_design")).data, input = { name: "Block", plan: "A plain block." };
+  expect((await call("share_progress", { call: "abcdefgh01", input })).data).toEqual({ wanted: true });
+  expect((await call("follow_design", { since })).data.writing).toMatchObject({ call: "abcdefgh01", input });
 });
 
 test("a model is made, changed, undone, filed and saved as files", async () => {

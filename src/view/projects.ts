@@ -1,5 +1,5 @@
 import { toBase64 } from "../engine/files.ts";
-import { app, askClaude, call, go, isFull, wordsOf } from "./host.ts";
+import { app, call, go, isFull, randomId, wordsOf } from "./host.ts";
 import type { Project, ProjectList, Shown } from "./shown.ts";
 import { $, appear, button, fill, h, icon, ICONS, type Child } from "./ui.ts";
 
@@ -81,7 +81,7 @@ function draw(): void {
       note && h("p", { class: "note", role: "alert" }, note),
       starting && newDesign(),
       h("div", { class: "cards" }, ...shown.map(card)),
-      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Tell Baldwin what you'd like to make, press New design, or open an STL or 3MF file you already have."),
+      !shown.length && h("p", { class: "empty" }, !loaded ? "Getting your projects…" : find ? "Nothing with that name." : folder !== null ? "Nothing here yet. Move a project in from All projects." : "Nothing here yet. Press New design to start, or open an STL or 3MF file you already have."),
       h("p", { class: "feedback" }, button("Give feedback on GitHub", () => void feedback(), { "data-key": "feedback" }))));
   if (fresh && loaded) { appear($("projects").querySelectorAll(".cards > article"), 45); fresh = false; }
 }
@@ -128,10 +128,11 @@ async function feedback(): Promise<void> {
 }
 
 function newDesign(): Child {
-  const ask = async (idea: string) => { note = (await askClaude(`Make me ${idea}.`)) ? "Sent to Baldwin. Your design shows up in the chat." : `Type this in the chat: “Make me ${idea}.”`; starting = false; draw(); };
   return h("div", { class: "ideas" },
-    h("p", {}, "Tell Baldwin what you'd like: type or talk in Claude's own chat box, beside this panel. Or try one of these:"),
-    h("div", {}, ...IDEAS.map((idea) => button(idea.charAt(0).toUpperCase() + idea.slice(1), () => void ask(idea), { "data-key": idea }))),
+    button("Start a design with Baldwin", () => go.fresh(), { class: "main", "data-key": "with-baldwin" }),
+    h("p", { class: "soft" }, "You get an empty page. Type what you want, and watch it get built."),
+    h("p", {}, "Or pick an idea:"),
+    h("div", {}, ...IDEAS.map((idea) => button(idea.charAt(0).toUpperCase() + idea.slice(1), () => go.fresh(idea), { "data-key": idea }))),
     h("p", {}, "Rather build it yourself?"),
     button("Start with a plain block", () => void change(async () => { const { model_id } = await call<Shown>("start_project", { name: "My design", ...(folder !== null && { folder }) }); starting = false; go.project(model_id); }), { "data-key": "by-hand" }));
 }
@@ -155,7 +156,7 @@ async function openFile(file: File): Promise<void> {
     if (file.size > MOST) throw new Error(`This file is too big. The most is ${MOST / 1e6} MB. Save it with less detail first.`);
     if (!file.size) throw new Error("This file is empty.");
     tell(`Opening ${file.name}…`);
-    const bytes = new Uint8Array(await file.arrayBuffer()), chunks = Math.ceil(bytes.length / PIECE), upload = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => (byte % 36).toString(36)).join("");
+    const bytes = new Uint8Array(await file.arrayBuffer()), chunks = Math.ceil(bytes.length / PIECE), upload = randomId();
     let model_id = "";
     for (let chunk = 0; chunk < chunks; chunk++) {
       if (chunk === chunks - 1) tell(`Checking ${file.name}. A detailed model can take a while…`);

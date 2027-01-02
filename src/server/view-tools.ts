@@ -7,12 +7,13 @@ import { packMesh, toBase64 } from "../engine/files.ts";
 import { MOST_BYTES } from "../engine/opened.ts";
 import { ModelError } from "../engine/sandbox.ts";
 import type { Step } from "../engine/steps.ts";
-import type { Shown, WatchedPart } from "../view/shown.ts";
+import type { Followed, Shown, WatchedPart } from "../view/shown.ts";
 import { refuseBlocked } from "./blocked.ts";
 import { builtVersion, buildModel, remember, watchPart } from "./builds.ts";
 import { makeFile } from "./download.ts";
 import { applyByHand, blank } from "./edits.ts";
 import type { Env } from "./env.ts";
+import { heard, passOn, wasUnderWay } from "./following.ts";
 import { priceOf, tellMaker } from "./price.ts";
 import { folderName, HandChange, modelId, Part, partName, projectName, sliderName, Spot, Steps } from "./schema.ts";
 import * as store from "./store.ts";
@@ -24,6 +25,8 @@ const CHUNK = 100_000;
 /** Enough for the biggest file, which is a third longer as text. */
 const MOST_CHUNKS = Math.ceil((MOST_BYTES * 4) / 3 / CHUNK) + 1;
 const version = z.number().int().positive();
+/** A view makes this up for the request it belongs to. */
+const callId = z.string().regex(/^[a-z0-9]{8,20}$/);
 
 /** Packing a detailed shape takes over a second, and each card and each chunk asks for it again. */
 const packed = new WeakMap<Built["mesh"], string>();
@@ -97,6 +100,39 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
       if (packed.length <= room) { data.meshes[id] = packed; room -= packed.length; }
     }
     return say(name, { structuredContent: { ...data } });
+  }));
+
+  registerAppTool(server, "share_progress", {
+    title: "Pass on what's being written",
+    description: "For the 3D view: passes on a request that's still being written, for a New design page that waits for it. Nothing is saved.",
+    inputSchema: z.object({ call: callId, input: z.record(z.string().max(40), z.unknown()).optional(), whole: z.boolean().default(false), stopped: z.string().max(200).default("") }),
+    annotations: { ...changes, idempotentHint: true }, _meta,
+  }, ({ call, ...news }) => answer(async () => say("Thanks", { structuredContent: { wanted: JSON.stringify(news.input ?? {}).length <= CHUNK && passOn(person, call, news) } })));
+
+  registerAppTool(server, "follow_design", {
+    title: "Wait for a design",
+    description: "For the 3D view: tells a New design page what is being written right now and what was just saved.",
+    inputSchema: z.object({
+      since: z.number().int().min(0).max(1e14).optional().describe("What the first answer said"), call: callId.optional().describe("The request it's following"), step: z.number().int().min(0).default(0),
+      asked: z.boolean().default(false).describe("Whether someone sent their idea from this page"),
+      model_id: modelId.optional().describe("The design that was made here, to hear about changes to it"), version: version.optional(),
+    }),
+    annotations: reads, _meta,
+  }, ({ since = Date.now(), call, step, asked, model_id, version: known }) => answer(async () => {
+    const news: Followed = { since }, writing = heard(person, since, call, model_id);
+    if (writing && (writing.call !== call || writing.step > step)) news.writing = writing;
+    if (model_id) {
+      const version = known && (await store.changedSince(env.DB, person, model_id, known));
+      if (version) news.made = { model_id, version };
+    } else {
+      // Before anything was asked here, a design that's just finished belongs to an earlier question.
+      const id = (asked || writing) && (await store.madeSince(env.DB, person, since));
+      if (id) {
+        const { version, model: { name, sliders, parts } } = await store.load(env.DB, person, id), input = { name, sliders, parts };
+        if (!wasUnderWay(person, since, input)) news.made = { model_id: id, version, ...(JSON.stringify(input).length <= CHUNK && { input }) };
+      }
+    }
+    return say("News", { structuredContent: { ...news } });
   }));
 
   registerAppTool(server, "get_mesh", {

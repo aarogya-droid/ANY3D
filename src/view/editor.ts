@@ -4,7 +4,7 @@ import { frame, pathRings, placements, spotIn, stepName, type Axis, type Spot, t
 import { add, distance, dot, sub, type Box, type Vec2, type Vec3 } from "../engine/vec.ts";
 import type { HandChange } from "../server/schema.ts";
 import { lineSizes, profilePad } from "./drawing.ts";
-import { app, askClaude, call, can, device, go, host, isFull, reportDevice, tellClaude, wordsOf } from "./host.ts";
+import { app, askClaude, call, can, device, go, host, IN_CHAT, isFull, reportDevice, tellClaude, wordsOf } from "./host.ts";
 import { holePreview, pathPreview, shapePreview, sheet, sketchPreview, spinPreview, supportsPreview } from "./previews.ts";
 import { ModelScene, type Direction, type Hit } from "./scene.ts";
 import type { FilePiece, Price, Shown, ShownPart } from "./shown.ts";
@@ -87,6 +87,31 @@ export function stage(): ModelScene | undefined {
 export function watching(on: boolean): void {
   watched = on;
   if (on) { $("editor").dataset.live = ""; $("stage").dataset.state = "live"; } else delete $("editor").dataset.live;
+  drawAll();
+}
+
+/** An empty page: only the grid, with the box to type in over it. Without 3D it's just the box. */
+export function blank(on: boolean): void {
+  const page = $("editor").dataset;
+  if (!on) {
+    if ("ask" in page) scene?.stage(null);
+    delete page.ask;
+    return;
+  }
+  clearTimeout(slow);
+  stage()?.empty();
+  $("still").hidden = true;
+  $("stage").dataset.state = "blank";
+  page.ask = "";
+}
+
+/** Whether someone is in the middle of a change, so the screen shouldn't switch to something else under their hands. */
+export const inUse = (): boolean => busy || !!active || !!drawer;
+
+/** Claude made a newer version, seen elsewhere. This one stays, with a button to open the new one. */
+export function outdated(): void {
+  if (!shown) return;
+  shown.current = false;
   drawAll();
 }
 
@@ -646,7 +671,7 @@ function measured({ tool, taps: [a, b], edgeLength }: Active): Child[] {
 
 /** Asks Claude for something in the chat. An app that can't pass it on gets the words shown instead, to type over. */
 async function sendToChat(words: string): Promise<void> {
-  note = (await askClaude(words)) ? "Sent to Baldwin. The new version shows up in the chat." : `Type this in the chat: “${words}”`;
+  note = (await askClaude(words)) ? `Now look at Claude's chat. ${IN_CHAT} The new version shows up there.` : `Type this in the chat: “${words}”`;
   drawSide();
 }
 

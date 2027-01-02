@@ -1,5 +1,5 @@
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { McpServer, ResourceTemplate, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import viewHtml from "../../dist/view/index.html";
 import { fixFor, plasticFor, wasted } from "../engine/checks.ts";
@@ -23,7 +23,16 @@ import { folderName, modelId, Part, plan, projectName, Slider, sliderName, Steps
 import * as store from "./store.ts";
 import { addViewTools } from "./view-tools.ts";
 
-const VIEW = "ui://any3d/model.html";
+/**
+ * Claude's app keeps a view in memory by its address until the app is restarted. With one fixed address, people
+ * who updated went on seeing the old view. So its address has a number in it that changes when the view does.
+ */
+const VIEW = `ui://any3d/view-${sumOf(viewHtml)}.html`;
+function sumOf(text: string): string {
+  let sum = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) sum = Math.imul(sum ^ text.charCodeAt(i), 0x01000193);
+  return (sum >>> 0).toString(36);
+}
 
 const MAKE = `Makes a 3D-printable model from named parts, checks it, saves it as a project, and shows it to the person in a 3D editor. Use it when someone wants a physical object, even from a vague idea.
 
@@ -59,7 +68,7 @@ A part with opened("…") in its code is a file the person opened. You can only 
 
 const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, how much plastic it takes, and which part and spot the person tapped in the 3D view. For a model that came from a file you also get pictures and its flat faces.`;
 
-const PROJECTS = `Shows the person their saved 3D projects and folders, and lists them for you. Use it when they want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes. The person can bring in an STL or 3MF file made elsewhere with the Open a file button there.`;
+const PROJECTS = `Opens ANY3D: shows the person their saved 3D projects and folders, and lists them for you. Use it when they ask to open ANY3D, or want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes. The person can start a new design there, or bring in an STL or 3MF file made elsewhere with the Open a file button. If they already say what they want made, use make_model right away instead.`;
 
 const OPEN = `Opens an STL or 3MF file from the person's computer as a new project, so you can change it and they can edit it by hand. Only for a file the person named. Give its full path, or only its name when it's in Downloads, Desktop or Documents. Don't help with files that are weapon parts or copyrighted characters.`;
 
@@ -72,13 +81,14 @@ export const say = (text: string, more: Partial<Result> = {}): Result => ({ cont
 const tell = (text: string, data: Record<string, unknown>): Result => say(text, { structuredContent: { report: text, ...data } });
 
 export function makeServer(env: Env, person: string, origin: string): McpServer {
-  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.4.0" });
+  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.4.1" });
   const forClaude = { ui: { resourceUri: VIEW } };
 
-  registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => ({
-    // preferredDisplayMode is Claude's own addition: it opens the editor beside the chat without a click.
-    contents: [{ uri: VIEW, mimeType: RESOURCE_MIME_TYPE, text: viewHtml, _meta: { ui: { prefersBorder: false, availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "fullscreen" } } }],
-  }));
+  // preferredDisplayMode is Claude's own addition: it opens the editor beside the chat without a click.
+  const page = (uri: string) => ({ contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: viewHtml, _meta: { ui: { prefersBorder: false, availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "fullscreen" } } }] });
+  registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => page(VIEW));
+  // Chats from before an update may still ask for an older address. They get today's view too.
+  server.registerResource("3D editor, older addresses", new ResourceTemplate("ui://any3d/{page}", { list: undefined }), { mimeType: RESOURCE_MIME_TYPE }, async (uri) => page(uri.href));
 
   registerAppTool(server, "make_model", {
     title: "Make a 3D model",
@@ -146,7 +156,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
   }));
 
   registerAppTool(server, "open_projects", {
-    title: "3D projects",
+    title: "Open ANY3D",
     description: PROJECTS,
     inputSchema: z.object({ find: z.string().max(60).optional().describe("Part of a project's name") }),
     annotations: { readOnlyHint: true, openWorldHint: false },

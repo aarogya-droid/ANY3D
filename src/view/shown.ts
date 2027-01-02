@@ -30,6 +30,16 @@ export interface Shown {
 }
 /** What changed in a part while Claude was writing it. Meshes are packed, by ID. One that didn't fit is missing. */
 export interface WatchedPart { moments: Moment[]; meshes: Record<string, string>; seen: number }
+/**
+ * What a New design page hears while it waits: Claude's request so far, and the design once it's saved.
+ * `since` is when it started waiting, by the server's clock. `input` is there for a new design, so the page can
+ * still show how it's built if it heard nothing before.
+ */
+export interface Followed {
+  since: number;
+  writing?: { call: string; step: number; input: Record<string, unknown>; whole: boolean; stopped: string };
+  made?: { model_id: string; version: number; input?: Record<string, unknown> };
+}
 /** `link` downloads it from our server. `kept` is where it was written on the person's own computer. */
 export interface FilePiece { name: string; mime: string; link?: string; kept?: string; chunks: number; data: string }
 /** What printing costs, for one of each piece, in US dollars before shipping. */

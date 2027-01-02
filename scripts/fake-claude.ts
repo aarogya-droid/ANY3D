@@ -38,10 +38,18 @@ await claude.connect(new StreamableHTTPClientTransport(new URL(`${server.origin}
 // Tests of this page can put a stand-in in place of Claude Code.
 const claudeCode = new ClaudeCode(`${server.origin}/mcp`, freshToken, process.env.STAND_IN ? [process.execPath, process.env.STAND_IN] : undefined);
 
+/** Views by address. The real app keeps them too, until it's restarted, so a new view needs a new address. */
+const views = new Map<string, unknown>();
+async function viewFor(name: string): Promise<unknown> {
+  const { tools } = await claude.listTools(), { resourceUri: uri } = tools.find((tool) => tool.name === name)!._meta!.ui as { resourceUri: string };
+  if (!views.has(uri)) views.set(uri, (await claude.readResource({ uri })).contents[0]);
+  return views.get(uri);
+}
+
 async function answer(path: string, body: string): Promise<unknown> {
   if (path === "/models") return models;
   if (path === "/claude") return claudeCode.status();
-  if (path === "/view") return (await claude.readResource({ uri: "ui://any3d/model.html" })).contents[0];
+  if (path === "/view") return viewFor(JSON.parse(body).name);
   if (path === "/call") return claude.callTool(JSON.parse(body));
   throw new Error(`Nothing at ${path}`);
 }

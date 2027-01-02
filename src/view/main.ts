@@ -1,12 +1,13 @@
 import { applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import * as editor from "./editor.ts";
+import * as fresh from "./fresh.ts";
 import { app, device, go, host, isFull } from "./host.ts";
 import * as live from "./live.ts";
 import { openProjects } from "./projects.ts";
 import "./style.css";
 import { $, appear } from "./ui.ts";
 
-/** Ties Claude's messages to the two screens: one model, or the list of projects. */
+/** Ties Claude's messages to the two screens: one model, which starts out as an empty page, or the list of projects. */
 function show(screen: "editor" | "projects"): void {
   const arriving = $(screen).hidden;
   $("editor").hidden = screen !== "editor";
@@ -14,8 +15,11 @@ function show(screen: "editor" | "projects"): void {
   if (arriving) appear([$(screen)]);
 }
 
-go.project = (id) => { live.leave(); editor.forget(); show("editor"); void editor.open({ model_id: id }); };
-go.projects = (starting) => { live.leave(); show("projects"); void openProjects("", starting); };
+const STOPPED = "Stopped before it was finished.", MISTAKE = "This try had a mistake in it. Baldwin can fix it.";
+
+go.project = (id) => { fresh.leave(); live.leave(); editor.forget(); show("editor"); void editor.open({ model_id: id }); };
+go.projects = (starting) => { fresh.leave(); live.leave(); show("projects"); void openProjects("", starting); };
+go.fresh = (idea) => { live.leave(); editor.forget(); show("editor"); fresh.open(idea); };
 go.full = async (on) => {
   const { mode } = await app.requestDisplayMode({ mode: on ? "fullscreen" : "inline" });
   applyContext({ displayMode: mode });
@@ -24,26 +28,30 @@ go.full = async (on) => {
 app.addEventListener("hostcontextchanged", applyContext);
 app.addEventListener("toolinputpartial", ({ arguments: input }) => showProgress(input, false));
 app.addEventListener("toolinput", ({ arguments: input }) => showProgress(input, true));
-app.addEventListener("toolcancelled", () => live.stop("Stopped before it was finished."));
+app.addEventListener("toolcancelled", () => { fresh.overheard(STOPPED); if (!fresh.isOpen()) live.stop(STOPPED); });
 app.addEventListener("toolresult", (result) => {
   const data = result.structuredContent as { show?: string; find?: string } | undefined;
   if (data?.show === "projects") { show("projects"); void openProjects(data.find ?? ""); return; }
   const text = result.content?.find((item) => item.type === "text")?.text ?? "", picture = result.content?.find((item) => item.type === "image");
   // The picture Claude got too, for devices that can't show 3D.
   if (picture) $<HTMLImageElement>("still").src = `data:${picture.mimeType};base64,${picture.data}`;
-  const [, model_id, version] = /model_id (\w+), version (\d+)/.exec(text) ?? [];
-  if (result.isError || !model_id) return live.stop("This try had a mistake in it. Baldwin can fix it.");
+  const [, model_id, version] = /model_id (\w+), version (\d+)/.exec(text) ?? [], failed = result.isError || !model_id;
+  fresh.overheard(failed ? MISTAKE : "");
+  // Someone who went on to a new design here gets to finish that. This one waits in their projects.
+  if (fresh.isOpen()) return;
+  if (failed) return live.stop(MISTAKE);
   void live.finish({ model_id, version: Number(version) });
 });
 
 /** While Claude is still writing, people watch it being built. */
 function showProgress(input: Record<string, unknown> = {}, whole: boolean): void {
-  if (editor.isOpen() || !$("projects").hidden || host.context.toolInfo?.tool.name === "open_projects") return;
+  if (host.context.toolInfo?.tool.name === "open_projects") return;
+  if (!("path" in input)) fresh.overhear(input, whole);
+  if (editor.isOpen() || fresh.isOpen() || !$("projects").hidden) return;
   // A file has no story to watch. It opens once it's read.
   if ("path" in input) return editor.cover("Opening your file…", "wait");
   // Goes along with the device report: whether this app passes on Claude's request while it's still being written.
   device.streamed = device.streamed === true || !whole;
-  if (typeof input.name === "string" && input.name) $<HTMLInputElement>("name").value = input.name;
   live.hear(input, whole);
 }
 

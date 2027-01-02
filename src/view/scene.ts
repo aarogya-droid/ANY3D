@@ -1,5 +1,5 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, GridHelper, Group, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
+  BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, GridHelper, Group, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, NeutralToneMapping, Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Points, PointsMaterial, Quaternion, Raycaster, Scene, ShaderMaterial, ShadowMaterial, Sprite, SpriteMaterial,
   Vector2, Vector3, WebGLRenderer, type Material,
 } from "three";
@@ -18,6 +18,8 @@ const DIRECTIONS = { home: new Vector3(1, -1.35, 0.95), front: new Vector3(0, -1
 export type Direction = keyof typeof DIRECTIONS;
 export const ACCENT = "#ff9f0a";
 const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) };
+/** What the camera looks at before there's anything to see. */
+export const EMPTY = new Box3(new Vector3(-45, -45, 0), new Vector3(45, 45, 45));
 
 /** What someone tapped. `edge` is the edge right next to the tap, or -1. */
 export interface Hit { part: number; triangle: number; point: Vec3; edge: number }
@@ -147,6 +149,12 @@ export class ModelScene {
     this.touched = false;
     this.flight = undefined;
     this.redraw();
+  }
+
+  /** Only the grid, for a design that's still to come. */
+  empty(): void {
+    this.stage(new Group());
+    this.aim(EMPTY.min, EMPTY.max, "home");
   }
 
   /** Walks the camera around the model a little. */

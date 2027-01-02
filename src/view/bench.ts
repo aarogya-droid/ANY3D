@@ -2,7 +2,7 @@ import { BackSide, Box3, Color, DoubleSide, Group, LineBasicMaterial, LineSegmen
 import type { Mesh as ModelMesh } from "../engine/engine.ts";
 import { fromBase64, unpackMesh } from "../engine/files.ts";
 import type { Moment } from "../engine/live.ts";
-import { ACCENT, shapesOf, type ModelScene } from "./scene.ts";
+import { ACCENT, EMPTY, shapesOf, type ModelScene } from "./scene.ts";
 import type { Shown, WatchedPart } from "./shown.ts";
 
 /** One mesh and where it goes. A thing can have several, such as a plate with a post added to it. */
@@ -158,7 +158,7 @@ export class Bench {
   /** Finished parts. For a change, also how parts looked before. */
   private readonly parts = new Map<string, Body>();
   private readonly bodies: Body[] = [];
-  private readonly view = new Box3(new Vector3(-45, -45, 0), new Vector3(45, 45, 45));
+  private readonly view = EMPTY.clone();
   private swayed = 0;
   private time = 0;
 

@@ -13,10 +13,11 @@ You need the Claude desktop app, signed in.
 3. Open **Advanced settings**, press **Install Extension…**, choose the file and follow the prompts.
 4. Start a new chat and say what you want, such as "make me a stand for my phone".
 
-Use a chat without a folder attached, or the 3D view won't show. Each design uses your own Claude usage. If it won't install, update the Claude app and try again.
+Use a chat without a folder attached, or the 3D view won't show. Each design uses your own Claude usage. If it won't install, update the Claude app and try again. If Claude says ANY3D is switched off, turn on ANY3D and its tools in the + menu next to the message box.
 
 ## What you can do
 
+- **Start a design:** say what you want in the chat. Or say "open ANY3D", press **New design**, then **Start a design with Baldwin**, and type it on the empty page. Press send in Claude's chat, and watch it get built.
 - **Change it:** say what you want different, tap a part and say it, or use the tools in the 3D view.
 - **Open a file:** bring in an STL or 3MF you already have with **Open a file** on the projects screen, or say "open bracket.stl from my Downloads". Then ask for changes, such as holes, a cut or a new size. For STEP and other formats, export an STL first.
 - **Use less plastic:** ask for it, and Baldwin changes the design and says about how much that saves. Or cut a honeycomb through a flat wall yourself with **Lighten**. **Weight** in the 3D view shows about how much plastic a print takes.

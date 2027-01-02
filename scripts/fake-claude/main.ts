@@ -8,7 +8,7 @@ const RULES = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const checked = (id: string) => $<HTMLInputElement>(id).checked;
-const saving = () => $<HTMLSelectElement>("saving").value;
+const saving = () => $<HTMLSelectElement>("saving").value, messages = () => $<HTMLSelectElement>("messages").value;
 const api = async (path: string, body?: unknown) => {
   const response = await fetch(`/api/${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {});
   if (!response.ok) throw new Error(await response.text());
@@ -31,7 +31,7 @@ let note = "", noteSent = "";
 
 /** Opens our view the way Claude does: beside the chat, or as a card in it. */
 async function openView(name: string): Promise<AppBridge> {
-  const { text: html } = await api("view"), beside = !checked("card"), frame = document.createElement("iframe");
+  const { text: html } = await api("view", { name }), beside = !checked("card"), frame = document.createElement("iframe");
   frame.sandbox.add("allow-scripts", ...(checked("locked") ? [] : ["allow-same-origin"]));
   frame.title = "ANY3D";
   const move = (full: boolean) => { $("panel").hidden = !full; };
@@ -44,12 +44,19 @@ async function openView(name: string): Promise<AppBridge> {
     toolInfo: { tool: { name, inputSchema: { type: "object" } } }, theme: theme(), displayMode: beside ? "fullscreen" : "inline", availableDisplayModes: ["inline", "fullscreen"], containerDimensions: size(beside),
     platform: "web", deviceCapabilities: { touch: navigator.maxTouchPoints > 0, hover: matchMedia("(hover: hover)").matches }, locale: "en-US",
   };
-  const bridge = new AppBridge(null, { name: "Practice chat", version: "1" }, { openLinks: {}, serverTools: {}, logging: {}, updateModelContext: { text: {} }, message: { text: {} }, ...(saving() !== "missing" && { downloadFile: {} }) }, { hostContext: context });
+  const bridge = new AppBridge(null, { name: "Practice chat", version: "1" }, { openLinks: {}, serverTools: {}, logging: {}, updateModelContext: { text: {} }, ...(messages() !== "missing" && { message: { text: {} } }), ...(saving() !== "missing" && { downloadFile: {} }) }, { hostContext: context });
   const ready = new Promise<void>((done) => bridge.addEventListener("initialized", () => done()));
   bridge.addEventListener("sizechange", ({ height }) => { if (height && frame.parentElement === $("chat")) frame.style.height = `${height}px`; });
   bridge.oncalltool = ({ name, arguments: input }) => { log("view called", { name, ...input }); return api("call", { name, arguments: input }); };
   bridge.onupdatemodelcontext = async ({ content }) => { note = (content?.[0] as any)?.text ?? ""; log("Baldwin will know", note); return {}; };
-  bridge.onmessage = async ({ content }) => { const said = (content[0] as any).text; setTimeout(() => void hear(said), 50); return {}; };
+  bridge.onmessage = async ({ content }) => {
+    const said = (content[0] as any).text, how = messages();
+    if (how === "refused") return { isError: true };
+    // The real app's answer doesn't say whether the words were sent or still wait for the person.
+    if (how === "are sent") setTimeout(() => void hear(said), 50);
+    else { const box = $<HTMLInputElement>("words"); box.value = `${box.value} ${said.replace(/\n/g, " ")}`.trim(); box.focus(); }
+    return {};
+  };
   bridge.onopenlink = async ({ url }) => { log("opened link", url); (window as any).lastLink = url; return {}; };
   bridge.ondownloadfile = async ({ contents }) => {
     if (saving() === "refused") return { isError: true };
