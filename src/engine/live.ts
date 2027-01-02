@@ -5,6 +5,7 @@ import { Builder, fmt } from "./build.ts";
 import { toMesh, type Mesh } from "./engine.ts";
 import type { ShapeNode } from "./library.ts";
 import { beginnings, words } from "./reading.ts";
+import type { Files } from "./opened.ts";
 import { ModelError, runBeginnings } from "./sandbox.ts";
 import { spun, stepName, type Matrix, type Step } from "./steps.ts";
 
@@ -37,6 +38,8 @@ export interface Look {
   seen: number; done: boolean;
   /** Meshes the view still has. */
   have: string[];
+  /** Shapes from files the person opened. */
+  files?: Files;
   /** The part before the change, to tell what's new. */
   before?: { code: string; params: Record<string, number>; steps: Step[] };
 }
@@ -55,14 +58,14 @@ const ROUGH = 1 / 900, SIDES = 56, MOST_TRIANGLES = 5000;
 const FLAT = new Set(["rect", "circle", "poly", "stroke", "text", "add2", "cut2", "and2", "move2", "turn2", "flip2", "grow", "round", "fillet"]);
 const LISTS = /^(add|cut|and)2?$/, MOVES = /^(move|turn)2?$/, COPIES = /^(move|turn|flip|scale)2?$/;
 
-export function watchPart(wasm: ManifoldToplevel, quickjs: QuickJSWASMModule, { code, params, steps, seen, done, have, before }: Look): Watched {
+export function watchPart(wasm: ManifoldToplevel, quickjs: QuickJSWASMModule, { code, params, steps, seen, done, have, before, files }: Look): Watched {
   const all = beginnings(code), fresh = all.filter(({ end }) => end > seen), last = done ? { end: code.length, names: [] } : fresh.at(-1);
   if (!last) return { moments: [], meshes: new Map(), seen };
   const every = Math.ceil(fresh.length / MOST_RUNS), shown = fresh.filter((_, i) => (fresh.length - 1 - i) % every === 0);
   const places = [...all.filter(({ end }) => end <= seen).slice(-LOOK_BACK), ...shown, ...(done ? [last] : [])];
   const runs = runBeginnings(quickjs, params, places.map(({ end, names }) => ({ code: code.slice(0, end), names })));
 
-  const builder = new Builder(wasm, SIDES), shapes = new Shapes(), drafts: Draft[] = [];
+  const builder = new Builder(wasm, SIDES, files), shapes = new Shapes(), drafts: Draft[] = [];
   /** Everything that's on the bench now, by the name it has in the code. */
   let bench = new Map<string, ShapeNode>();
   runs.forEach((run, i) => {

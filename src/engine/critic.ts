@@ -234,7 +234,7 @@ function section(rings: SimplePolygon[]) {
 
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-function inside(rings: SimplePolygon[], [x, y]: Vec2): boolean {
+export function inside(rings: SimplePolygon[], [x, y]: Vec2): boolean {
   let odd = false;
   for (const ring of rings) for (let i = 0; i < ring.length; i++) {
     const [a, b] = ring[i]!, [c, d] = ring[(i + 1) % ring.length]!;

@@ -28,6 +28,8 @@ test("small holes don't save plastic, one wide opening does", () => {
   expect(nine(4)).toBeGreaterThan(whole);
   expect(nine(16)).toBeLessThan(whole * 0.85);
   expect(frame).toBeLessThan(nine(16));
+  // A thin sheet has no room to be hollow: 2.5 cubic cm of it is 3.1 g.
+  expect(grams("return box(50, 50, 1);")).toBe(3.1);
 });
 
 test("sharp corners and rounded tips don't count as thin walls", () => {

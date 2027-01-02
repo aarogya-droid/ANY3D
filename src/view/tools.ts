@@ -63,6 +63,7 @@ const ALL = {
     { id: "round", name: "Round", cad: "Fillet", d: "M4 20v-8a8 8 0 0 1 8-8h8", hint: "Tap the edges you want softer, or a face for all of its edges.", needs: "edges", controls: [number("size", "Roundness", 2, 0.2, 100, 0.5)] },
     { id: "bevel", name: "Bevel", cad: "Chamfer", d: "M4 20v-9l7-7h9", hint: "Tap the edges you want cut at an angle, or a face for all of its edges.", needs: "edges", controls: [number("size", "Size", 1, 0.2, 100, 0.5)] },
     { id: "hollow", name: "Hollow", cad: "Shell", d: "M4 4h16v16H4zM8 4v12h8V4", hint: "Tap the side that should be open.", needs: "face", controls: [number("wall", "Wall", 2, 0.4, 50, 0.2)] },
+    { id: "lighten", name: "Lighten", cad: "Honeycomb cut", d: "M8 3.500l4 2.300v4.600l-4 2.300-4-2.300V5.800zM16 3.500l4 2.300v4.600l-4 2.300-4-2.300M12 10.400l4 2.300v4.600l-4 2.300-4-2.300v-4.600", hint: "Tap a flat face. Holes go right through the wall behind it, to save plastic. They stay clear of edges, screw holes and other parts, but this part gets weaker.", needs: "face", controls: [number("size", "Hole width", 14, 3, 100), number("wall", "Between holes", 3, 0.8, 50, 0.5), number("rim", "Solid edge", 4, 0.8, 100, 0.5)] },
     { id: "move", name: "Move", cad: "Transform", d: "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3", hint: "Drag the arrows, or type how far.", needs: "part", controls: AXES.map(([key, label]) => number(key, label, 0, -500, 500)) },
     { id: "turn", name: "Turn", cad: "Rotate", d: "M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5", hint: "Drag the rings, or type how far.", needs: "part", controls: [number("x", "Tip forward or back", 0, -360, 360, 5, "°"), number("y", "Tip sideways", 0, -360, 360, 5, "°"), number("z", "Spin", 0, -360, 360, 5, "°")] },
     { id: "resize", name: "Resize", cad: "Scale", d: "M4 14v6h6M20 10V4h-6M4 20 20 4", hint: "Type the exact size you want.", needs: "part", controls: [
@@ -116,6 +117,7 @@ export function makeStep(id: string, v: Values, { on, edges = [], points = [], s
   switch (id) {
     case "round": case "bevel": return edges.length ? { kind: id, edges, size: n("size") } : "Tap an edge first.";
     case "hollow": return on ? { kind: "hollow", on, wall: n("wall") } : "Tap the side that should be open.";
+    case "lighten": return on ? { kind: "lighten", on, size: n("size"), wall: n("wall"), rim: n("rim") } : "Tap a flat face first.";
     case "hole": return on ? { kind: "hole", on, across: n("across"), deep: n("deep"), head: v.sunk ? n("head") : 0, ...(v.through === true && { through: true }) } : "Tap where the hole goes.";
     case "move": case "turn": return n("x") || n("y") || n("z") ? { kind: id, x: n("x"), y: n("y"), z: n("z") } : id === "move" ? "Drag an arrow or type how far first." : "Drag a ring or type how far first.";
     case "spin": return on ? { kind: "spin", on, points: points.map(([r, up]): Vec2 => [fine(r), fine(up)]), ...(v.smooth === true && { smooth: true }), ...(v.way === "in" && { cut: true }) } : "Tap where it goes.";
@@ -159,6 +161,7 @@ export function readStep(step: Step): { tool: Tool; values: Values } | null {
     case "hole": return open("hole", { across: step.across, deep: step.deep, through: !!step.through, sunk: step.head > 0, ...(step.head > 0 && { head: step.head }) });
     case "round": case "bevel": return open(step.kind, { size: step.size });
     case "hollow": return open("hollow", { wall: step.wall });
+    case "lighten": return open("lighten", { size: step.size, wall: step.wall, rim: step.rim });
     case "move": case "turn": return open(step.kind, { x: step.x, y: step.y, z: step.z });
     case "spin": return open("spin", { way: step.cut ? "in" : "out", smooth: !!step.smooth });
     case "path": return open("path", { way: step.cut ? "in" : "out", profile: step.shape.type, ...(step.shape.type === "circle" ? { d: step.shape.d } : { w: step.shape.w, h: step.shape.h }), [step.cut ? "deep" : "rise"]: step.rise, bend: step.bend, open: !!step.open });

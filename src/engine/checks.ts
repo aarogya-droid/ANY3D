@@ -196,6 +196,14 @@ const added = (pieces: Built["pieces"]) => pieces.reduce((sum, { extra }) => sum
 export const wasted = (pieces: Built["pieces"]): number => tenths(added(pieces));
 /** All the plastic a print takes. Supports count too, or a change that needs more of them would look like a saving. */
 export const plasticFor = (pieces: Built["pieces"]): number => tenths(pieces.reduce((sum, { plastic }) => sum + plastic, added(pieces)));
+/**
+ * About how much plastic a hole right through a slab saves, in cubic mm. `area` and `around` are the hole's own. The
+ * wall around it costs extra where the slab is mostly air, and counts for a quarter more, so a hole has to clearly pay.
+ */
+export function savedByHole(area: number, around: number, thick: number): number {
+  const air = Math.max(0, thick - 2 * SKIN) * (1 - INSIDE);
+  return area * (thick - air) - 1.25 * around * SKIN * air;
+}
 
 /** How far a solid extends in a direction that runs along one axis. */
 function reach(solid: Manifold, down: V): { bed: number; height: number } {

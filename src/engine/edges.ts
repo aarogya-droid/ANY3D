@@ -18,7 +18,7 @@ export class Edges {
   private readonly at = new Map<number, number[]>();
   private readonly normals: Vec3[] = [];
   /** Which triangle lies on the other side of each corner's outgoing side. */
-  private readonly across: Int32Array;
+  readonly across: Int32Array;
   private readonly surface: Surface;
 
   constructor(surface: Surface) {

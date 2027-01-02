@@ -29,6 +29,11 @@ export type Action =
   | { kind: "round" | "bevel"; edges: Vec3[]; size: number }
   | { kind: "hollow"; on: Spot; wall: number }
   /**
+   * Cuts a honeycomb through the wall behind a face, to save plastic. `size` is how wide the holes are, `wall`
+   * what stays between them, and `rim` what stays along edges, around other holes and around whatever stands there.
+   */
+  | { kind: "lighten"; on: Spot; size: number; wall: number; rim: number }
+  /**
    * A half outline spun all the way around a line that stands straight out of the face, like clay on
    * a wheel. Each point is [how far from that line, how far out of the face], or into it for a cut.
    */
@@ -66,6 +71,7 @@ export function stepName(step: Step): string {
     case "round": return `Round ${say(step.size)} mm`;
     case "bevel": return `Bevel ${say(step.size)} mm`;
     case "hollow": return `Hollow, ${say(step.wall)} mm walls`;
+    case "lighten": return `Lighten, ${say(step.size)} mm holes`;
     case "move": return "Move";
     case "turn": return "Turn";
     case "resize": return step.mm ? `Resize to ${[step.x, step.y, step.z].map(say).join(" × ")} mm` : "Resize";

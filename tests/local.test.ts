@@ -1,6 +1,6 @@
 // The copy that runs on someone's own computer, driven the way their app drives it.
 // ITD_SERVER points it at a packed copy instead of the source.
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 
 const home = mkdtempSync(join(tmpdir(), "itd-local-"));
 const client = new Client({ name: "test", version: "1" });
-const connect = (to = client) => to.connect(new StdioClientTransport({ command: process.execPath, args: [process.env.ITD_SERVER ?? "src/local/start.ts"], env: { ...(process.env as Record<string, string>), ANY3D_FOLDER: home } }));
+const connect = (to = client) => to.connect(new StdioClientTransport({ command: process.execPath, args: [process.env.ITD_SERVER ?? "src/local/start.ts"], env: { ...(process.env as Record<string, string>), ANY3D_FOLDER: home, HOME: home, USERPROFILE: home } }));
 
 beforeAll(() => connect(), 60_000);
 afterAll(async () => {
@@ -27,7 +27,7 @@ const box = { name: "Block", parts: [{ name: "block", code: "return box(40, 30, 
 
 test("it has the 3D view and the tools", async () => {
   const names = (await client.listTools()).tools.map((tool) => tool.name);
-  expect(names).toEqual(expect.arrayContaining(["make_model", "edit_model", "print_price", "save_files", "get_file", "get_price", "rate_price"]));
+  expect(names).toEqual(expect.arrayContaining(["make_model", "edit_model", "print_price", "save_files", "open_file", "send_file", "get_file", "get_price", "rate_price"]));
   const view: any = await client.readResource({ uri: "ui://any3d/model.html" });
   expect(view.contents[0].text).toContain("<title>ANY3D</title>");
 });
@@ -50,6 +50,18 @@ test("a model is made, changed, undone, filed and saved as files", async () => {
   expect(file.data.link).toBeUndefined();
   expect(file.data.kept).toContain("block 2.stl");
   expect(statSync(file.data.kept).size).toBeGreaterThan(100);
+}, 60_000);
+
+test("a file on this computer is opened by its path or its name, and nothing else is read", async () => {
+  const { model_id } = (await call("make_model", { ...box, name: "Brick" })).data, paths: string[] = (await call("save_files", { model_id })).data.paths;
+  for (const path of paths) expect((await call("open_file", { path })).text).toContain("fills x -20 to 20, y -15 to 15, z 0 to 20");
+  mkdirSync(join(home, "Downloads"));
+  copyFileSync(paths.find((path) => path.endsWith(".stl"))!, join(home, "Downloads", "my brick.stl"));
+  const opened = await call("open_file", { path: "my brick.stl" });
+  expect(opened.data).toMatchObject({ version: 1, model_id: expect.any(String) });
+  expect(opened.text).toContain("An STL has no units");
+  writeFileSync(join(home, "secret.txt"), "secret");
+  for (const path of [join(home, "secret.txt"), "gone.stl", "\\\\elsewhere\\share\\a.stl"]) expect((await call("open_file", { path })).failed, path).toBe(true);
 }, 60_000);
 
 test("no file comes out of a model that can't be printed", async () => {

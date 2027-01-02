@@ -5,6 +5,7 @@ import { checkPiece, choosePose, footing, plasticIn, steady, type Check, type Po
 import { applyStep } from "./apply.ts";
 import { apart, fits, type Place } from "./critic.ts";
 import { watchPart, type Look, type Watched } from "./live.ts";
+import { openFile, type Files, type Opened } from "./opened.ts";
 import { ModelError, runPart } from "./sandbox.ts";
 import type { Step } from "./steps.ts";
 import { flatFoot, propUp, rimAround, type Help } from "./supports.ts";
@@ -56,30 +57,37 @@ export class Engine {
   }
 
   /** Runs every part's code, builds the solids and checks them. Throws ModelError if the code is wrong. */
-  build(model: Model): Built {
+  build(model: Model, files: Files = new Map()): Built {
     const names = model.parts.map((part) => part.name);
     const twice = names.find((name, i) => names.indexOf(name) !== i);
     if (twice) throw new ModelError(`Two parts are called "${twice}". Give each part its own name.`);
 
     const params = Object.fromEntries(Object.entries(model.sliders).map(([name, slider]) => [name, slider.value]));
-    const builder = new Builder(this.wasm);
+    const builder = new Builder(this.wasm, undefined, files);
     try {
-      const remarks: Remark[][] = model.parts.map(() => []);
+      const remarks: Remark[][] = model.parts.map(() => []), coded: Manifold[] = [];
       const shaped = model.parts.map((part, i) => {
         const tree = runPart(this.quickjs, part.name, part.code, params);
         try {
-          const solid = builder.solid(tree);
+          const solid = (coded[i] = builder.solid(tree));
           if (solid.isEmpty()) throw new ModelError("the shape came out empty. Check that cuts don't remove all of it.");
-          return this.withSteps(builder, part, solid, remarks[i]!, (step) => step.kind !== "cutaway", new Map());
+          return this.withSteps(builder, part, solid, remarks[i]!, (step) => step.kind !== "cutaway" && step.kind !== "lighten", new Map());
         } catch (error) {
           // Only these two mean the design is at fault. Anything else is a crash on our side.
           if (error instanceof ModelError || error instanceof this.wasm.ManifoldError) throw new ModelError(`Part "${part.name}": ${error.message}`);
           throw error;
         }
       });
+      // A honeycomb keeps clear of the parts it's joined to, so those had to be there first. Steps go in order, so this part starts over.
+      const lightened = shaped.map((solid, i) => {
+        const part = model.parts[i]!;
+        if (!part.steps?.some((step) => step.kind === "lighten" && !step.off)) return solid;
+        const joined = shaped.flatMap((other, k): [string, Manifold][] => (k !== i && pieceOf(model.parts[k]!) === pieceOf(part) ? [[names[k]!, other]] : []));
+        return this.withSteps(builder, part, coded[i]!, (remarks[i] = []), (step) => step.kind !== "cutaway", new Map(joined));
+      });
       // Parts that cut into each other all use the shapes from before any of those cuts.
-      const others = new Map(shaped.map((solid, i) => [names[i]!, solid]));
-      const solids = shaped.map((solid, i) => {
+      const others = new Map(lightened.map((solid, i) => [names[i]!, solid]));
+      const solids = lightened.map((solid, i) => {
         const done = this.withSteps(builder, model.parts[i]!, solid, remarks[i]!, (step) => step.kind === "cutaway", others);
         // Since Manifold 4 a shape only gets an ID here. Without it, clicks can't be matched to parts.
         return builder.keep(done.asOriginal());
@@ -88,10 +96,7 @@ export class Engine {
       const nameOf = new Map(solids.map((solid, i) => [solid.originalID(), names[i]!]));
 
       const groups = new Map<string, number[]>();
-      model.parts.forEach((part, i) => {
-        const piece = part.piece || "main";
-        groups.set(piece, [...(groups.get(piece) ?? []), i]);
-      });
+      model.parts.forEach((part, i) => groups.set(pieceOf(part), [...(groups.get(pieceOf(part)) ?? []), i]));
 
       const shown: Mesh[] = [], fusedAs: { name: string; solid: Manifold }[] = [];
       const pieces = [...groups].map(([name, members]): Piece => {
@@ -146,6 +151,9 @@ export class Engine {
     }
   }
 
+  /** Reads a model file made elsewhere. */
+  open(file: string, bytes: Uint8Array): Opened { return openFile(this.wasm, file, bytes); }
+
   /** What a part's code does, one change at a time, for people who watch while Claude is still writing it. */
   watch(look: Look): Watched { return watchPart(this.wasm, this.quickjs, look); }
 
@@ -187,6 +195,8 @@ export class Engine {
     return solid;
   }
 }
+
+const pieceOf = (part: Part) => part.piece || "main";
 
 function worst(results: Result[]): Result {
   return results.includes("fail") ? "fail" : results.includes("warn") ? "warn" : "pass";

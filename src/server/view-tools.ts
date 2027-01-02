@@ -4,7 +4,9 @@ import { z } from "zod";
 import { inPlainWords } from "../engine/checks.ts";
 import { join, type Built } from "../engine/engine.ts";
 import { packMesh, toBase64 } from "../engine/files.ts";
+import { MOST_BYTES } from "../engine/opened.ts";
 import { ModelError } from "../engine/sandbox.ts";
+import type { Step } from "../engine/steps.ts";
 import type { Shown, WatchedPart } from "../view/shown.ts";
 import { refuseBlocked } from "./blocked.ts";
 import { builtVersion, buildModel, remember, watchPart } from "./builds.ts";
@@ -14,10 +16,13 @@ import type { Env } from "./env.ts";
 import { priceOf, tellMaker } from "./price.ts";
 import { folderName, HandChange, modelId, Part, partName, projectName, sliderName, Spot, Steps } from "./schema.ts";
 import * as store from "./store.ts";
+import { joined, openFile } from "./open.ts";
 import { answer, say, type Result } from "./tools.ts";
 
 /** Claude cuts tool results off at about 150,000 characters, so big things travel in smaller pieces. */
 const CHUNK = 100_000;
+/** Enough for the biggest file, which is a third longer as text. */
+const MOST_CHUNKS = Math.ceil((MOST_BYTES * 4) / 3 / CHUNK) + 1;
 const version = z.number().int().positive();
 
 /** Packing a detailed shape takes over a second, and each card and each chunk asks for it again. */
@@ -59,7 +64,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     annotations: reads, _meta,
   }, ({ model_id, version }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id, version && (await store.shownVersion(env.DB, person, model_id, version)));
-    return show(saved, await builtVersion(saved.id, saved.version, saved.model));
+    return show(saved, await builtVersion(env.DB, saved.id, saved.version, saved.model));
   }));
 
   registerAppTool(server, "watch_part", {
@@ -75,12 +80,15 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     // The change may be saved before the last question comes in, so "the newest version" isn't always the one before it.
     const before = model_id ? (await store.load(env.DB, person, model_id, version)).model : undefined, part = before?.parts.find((part) => part.name === name);
     const code = sent.code ?? part?.code, steps = sent.steps ?? part?.steps ?? [];
+    // A honeycomb keeps clear of the other parts. Those aren't here, so then it only shows in the finished model.
+    const alone = before?.parts.length === 1, shown = (steps: Step[]) => (alone ? steps : steps.filter((step) => step.kind !== "lighten"));
     if (!code) throw new ModelError(`There is no part called "${name}" yet.`);
     refuseBlocked({ name: "", sliders: {}, parts: [{ name, code, steps }] });
     await store.countBuild(env.DB, person, "watch");
     const old = Object.fromEntries(Object.entries(before?.sliders ?? {}).map(([name, slider]) => [name, slider.value]));
+    const files = model_id ? await store.filesOf(env.DB, model_id, { parts: [{ name, code }, ...(part ? [part] : [])] }) : undefined;
     // Without new code only the changes made by hand are news.
-    const watched = await watchPart({ code, steps, params: { ...old, ...sliders }, seen: sent.code === undefined ? code.length : seen, done, have, ...(part && { before: { code: part.code, params: old, steps: part.steps ?? [] } }) });
+    const watched = await watchPart({ code, steps: shown(steps), params: { ...old, ...sliders }, seen: sent.code === undefined ? code.length : seen, done, have, ...(files && { files }), ...(part && { before: { code: part.code, params: old, steps: shown(part.steps ?? []) } }) });
     const data: WatchedPart = { moments: watched.moments, meshes: {}, seen: watched.seen };
     let room = CHUNK;
     // When not everything fits, the newest shapes matter most.
@@ -97,7 +105,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     inputSchema: z.object({ model_id: modelId, version, chunk: z.number().int().min(0), what: z.enum(["model", "supports"]).default("model") }),
     annotations: reads, _meta,
   }, ({ model_id, version, chunk, what }) => answer(async () => {
-    const saved = await store.load(env.DB, person, model_id, version), built = await builtVersion(saved.id, saved.version, saved.model);
+    const saved = await store.load(env.DB, person, model_id, version), built = await builtVersion(env.DB, saved.id, saved.version, saved.model);
     const extras = built.pieces.flatMap(({ extra }) => (extra ? [extra.shown] : []));
     if (what === "supports" && !extras.length) throw new ModelError("This model has no supports.");
     const mesh = what === "model" ? packedOnce(built.mesh) : toBase64(packMesh(join(extras)));
@@ -111,10 +119,10 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     annotations: changes, _meta,
   }, ({ model_id, version: shown, change }) => answer(async () => {
     const before = await loadCurrent(model_id, shown);
-    const { model, label, check, selected } = await applyByHand(before.model, change, () => builtVersion(before.id, before.version, before.model));
+    const { model, label, check, selected } = await applyByHand(before.model, change, () => builtVersion(env.DB, before.id, before.version, before.model));
     refuseBlocked(model);
     await store.countBuild(env.DB, person);
-    const built = await buildModel(model);
+    const built = await buildModel(model, await store.filesOf(env.DB, before.id, model));
     const failed = check && built.parts.find((part) => part.name === check.part)?.remarks.find((remark) => remark.step === check.step && remark.skipped);
     if (failed) throw new ModelError(failed.text);
     const version = await store.saveNext(env.DB, before, model, built, "hand", label);
@@ -131,7 +139,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
   }, ({ model_id, version: shown, to }) => answer(async () => {
     const before = await loadCurrent(model_id, shown), saved = await store.load(env.DB, person, model_id, to);
     await store.countBuild(env.DB, person);
-    const built = await builtVersion(saved.id, saved.version, saved.model);
+    const built = await builtVersion(env.DB, saved.id, saved.version, saved.model);
     await store.goTo(env.DB, before, to, built);
     return show({ ...saved, head: to }, built);
   }));
@@ -153,7 +161,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     annotations: reads, _meta,
   }, ({ model_id, version, format, part, supports, chunk, keep }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id, version), what = { format, part: part ?? null, supports };
-    const file = makeFile(saved.model, await builtVersion(saved.id, saved.version, saved.model), what);
+    const file = makeFile(saved.model, await builtVersion(env.DB, saved.id, saved.version, saved.model), what);
     const data = toBase64(file.bytes);
     // On the person's own computer the other way is a folder. Online it's a link that works for an hour.
     const kept = keep && env.saveFile ? env.saveFile(file) : undefined;
@@ -168,7 +176,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     annotations: { readOnlyHint: true, openWorldHint: true }, _meta,
   }, ({ model_id, version }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id, version);
-    return say("Price", { structuredContent: { ...(await priceOf(`${saved.id}:${saved.version}`, await builtVersion(saved.id, saved.version, saved.model))) } });
+    return say("Price", { structuredContent: { ...(await priceOf(`${saved.id}:${saved.version}`, await builtVersion(env.DB, saved.id, saved.version, saved.model))) } });
   }));
 
   registerAppTool(server, "rate_price", {
@@ -178,7 +186,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }, _meta,
   }, ({ model_id, version, score }) => answer(async () => {
     const saved = await store.load(env.DB, person, model_id, version);
-    const { usd } = await priceOf(`${saved.id}:${saved.version}`, await builtVersion(saved.id, saved.version, saved.model));
+    const { usd } = await priceOf(`${saved.id}:${saved.version}`, await builtVersion(env.DB, saved.id, saved.version, saved.model));
     await store.saveAnswer(env.DB, person, saved.id, usd, score);
     return say("Noted", { structuredContent: { sent: await tellMaker(score, usd) } });
   }));
@@ -206,9 +214,22 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
     const model = blank(name);
     refuseBlocked(model);
     await store.countBuild(env.DB, person);
-    const built = await buildModel(model), { id, version } = await store.saveNew(env.DB, person, model, built, "hand", folder || null);
+    const built = await buildModel(model), { id, version } = await store.saveNew(env.DB, person, model, built, { madeBy: "hand", folder: folder || null });
     remember(id, version, built);
     return show(await store.load(env.DB, person, id), built);
+  }));
+
+  registerAppTool(server, "send_file", {
+    title: "Open a model file",
+    description: "For the 3D view: takes in an STL or 3MF file the person picked, piece by piece, and makes a project of it.",
+    inputSchema: z.object({ upload: z.string().regex(/^[a-z0-9]{8,20}$/), name: z.string().min(1).max(300), chunk: z.number().int().min(0), chunks: z.number().int().min(1).max(MOST_CHUNKS), data: z.string().min(1).max(CHUNK), folder: folderName.optional() })
+      .refine((piece) => piece.chunk < piece.chunks, "chunk must be less than chunks"),
+    annotations: changes, _meta,
+  }, ({ upload, name, chunk, chunks, data, folder }) => answer(async () => {
+    const all = await store.addUpload(env.DB, person, upload, chunk, chunks, data);
+    if (!all) return say("Go on", { structuredContent: { model_id: "" } });
+    const { saved } = await openFile(env.DB, person, name, joined(all), folder || null);
+    return say(`Opened ${saved.model.name}`, { structuredContent: { model_id: saved.id } });
   }));
 
   registerAppTool(server, "delete_project", {

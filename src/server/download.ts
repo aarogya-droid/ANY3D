@@ -34,7 +34,7 @@ export async function download(env: Env, token: string): Promise<Response> {
   const found = await openLink(env.DB, token);
   if (!found) return new Response("This download link has expired. Go back to Baldwin and tap Download again.", { status: 404 });
   const { link, model } = found;
-  const file = makeFile(model, await builtVersion(link.model, link.version, model), link);
+  const file = makeFile(model, await builtVersion(env.DB, link.model, link.version, model), link);
   return new Response(file.bytes, {
     headers: { "Content-Type": file.mime, "Content-Disposition": `attachment; filename="${file.name}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
   });
