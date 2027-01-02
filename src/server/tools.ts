@@ -56,7 +56,7 @@ export const say = (text: string, more: Partial<Result> = {}): Result => ({ cont
 const tell = (text: string, data: Record<string, unknown>): Result => say(text, { structuredContent: { report: text, ...data } });
 
 export function makeServer(env: Env, person: string, origin: string): McpServer {
-  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.4" });
+  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.5" });
   const forClaude = { ui: { resourceUri: VIEW } };
 
   registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => ({

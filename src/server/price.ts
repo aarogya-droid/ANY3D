@@ -17,7 +17,7 @@ export async function priceOf(key: string, built: Built, shop = SHOP): Promise<P
   if (found) return found;
   if (built.result === "fail") throw new ModelError("This model can't be printed yet, so it has no price. The print check says why.");
   if (built.pieces.length > MOST_PIECES) throw new ModelError(`This has ${built.pieces.length} separate pieces. A price works for up to ${MOST_PIECES}.`);
-  const client = new Client({ name: "any3d", version: "0.3.4" });
+  const client = new Client({ name: "any3d", version: "0.3.5" });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(shop)));
     let quote: string | undefined, answer: any;
@@ -50,7 +50,7 @@ export async function priceOf(key: string, built: Built, shop = SHOP): Promise<P
  * Where the 1 to 10 answers go so the maker of this app can read them: the "pre-filled link" of a Google Form,
  * made with the words SCORE and PRICE typed in as the two answers. Empty means they stay where the app runs.
  */
-export const FORM: string = "";
+export const FORM: string = "https://docs.google.com/forms/d/e/1FAIpQLScAY2cotGVRSnsx-39hRc8kiSSRxVw9_paChuwJT5D7DkS1KQ/viewform?usp=pp_url&entry.485623631=SCORE&entry.2089894940=PRICE";
 
 /** Sends only the number and the price. Says whether it arrived. */
 export async function tellMaker(score: number, usd: number, form = FORM): Promise<boolean> {
