@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -62,5 +63,24 @@ test("a second copy running beside the first sees the same projects", async () =
   const other = new Client({ name: "test-2", version: "1" });
   await connect(other);
   expect((await call("open_projects", {}, other)).text).toContain("Block");
+  await other.close();
+}, 60_000);
+
+test("models from before 0.3.6 were saved without their plastic, and still say how much they take", async () => {
+  const [old, broken] = [await call("make_model", box), await call("make_model", box)].map(({ data }) => data.model_id as string);
+  const db = new DatabaseSync(join(home, "projects.db"));
+  db.exec("UPDATE versions SET outcome = json_remove(outcome, '$.plastic')");
+  db.prepare("UPDATE versions SET design = json_set(design, '$.parts[0].code', 'return nope;') WHERE model = ?").run(broken!);
+  db.close();
+  // A new copy, because the first one still remembers what it built.
+  const other = new Client({ name: "test-3", version: "1" });
+  await connect(other);
+  expect((await call("get_model", { model_id: old }, other)).text).toMatch(/Plastic when printed: about [\d.]+ g\./);
+  expect((await call("edit_model", { model_id: old, parts: [{ name: "block", code: "return box(40, 30, 10);" }] }, other)).text).toMatch(/about [\d.]+ g, and about [\d.]+ g before this change/);
+  // One that can't be built any more can still be looked at and repaired.
+  const looked = await call("get_model", { model_id: broken }, other);
+  expect(looked.failed).toBe(false);
+  expect(looked.text).not.toContain("Plastic when printed");
+  expect((await call("edit_model", { model_id: broken, parts: box.parts }, other)).text).toMatch(/Plastic when printed: about [\d.]+ g\./);
   await other.close();
 }, 60_000);

@@ -1,3 +1,4 @@
+import { plasticFor } from "../engine/checks.ts";
 import type { Built, Model } from "../engine/engine.ts";
 import { toBase64 } from "../engine/files.ts";
 import { renderCard } from "../engine/render.ts";
@@ -10,8 +11,8 @@ export interface Saved {
   selected: string | null; spot: TappedSpot | null; undo: number | null; redo: number | null;
   model: Model; outcome: Outcome;
 }
-/** `failed` are print checks like "warn walls". `helped` only passed because we added supports or a rim. Older versions don't have it. */
-export interface Outcome { result: Built["result"]; failed: string[]; helped?: string[]; prints: Record<string, string> }
+/** `failed` are print checks like "warn walls". `helped` only passed because we added supports or a rim. `plastic` is in grams. Older versions don't have those two. */
+export interface Outcome { result: Built["result"]; failed: string[]; helped?: string[]; plastic?: number; prints: Record<string, string> }
 /** Where on a part someone tapped: along its box from 0 to 1, in mm, and which way that face points. */
 export interface TappedSpot { at: Vec3; n: Vec3; point: Vec3; edge: boolean }
 export interface Link { model: string; version: number; format: "stl" | "3mf"; part: string | null; supports: boolean }
@@ -34,7 +35,7 @@ export async function addPerson(db: D1Database, share: boolean): Promise<string>
 export function outcomeOf(built: Built): Outcome {
   const checks = built.pieces.flatMap((piece) => piece.checks), named = (found: typeof checks, how: (check: (typeof checks)[number]) => string) => [...new Set(found.map((check) => `${how(check)} ${check.id}`))];
   const failed = named(checks.filter((check) => check.result !== "pass"), (check) => check.result), helped = named(checks.filter((check) => check.helped), () => "helped");
-  return { result: built.result, failed, helped, prints: Object.fromEntries(built.parts.map((part) => [part.name, part.fingerprint])) };
+  return { result: built.result, failed, helped, plastic: plasticFor(built.pieces), prints: Object.fromEntries(built.parts.map((part) => [part.name, part.fingerprint])) };
 }
 
 const pictureOf = (built: Built) => toBase64(renderCard(built.mesh, built.parts.map((part) => part.color)));

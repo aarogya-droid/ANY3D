@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "vitest";
+import { plasticFor } from "../src/engine/checks.ts";
 import type { Engine } from "../src/engine/engine.ts";
 import { nodeEngine } from "../src/engine/node.ts";
 
@@ -16,6 +17,17 @@ test("thin walls are caught", () => {
   expect(wall(0.6)).toBe("fail");
   expect(wall(1)).toBe("warn");
   expect(wall(1.6)).toBe("pass");
+});
+
+test("small holes don't save plastic, one wide opening does", () => {
+  const grams = (code: string) => plasticFor(engine.build({ name: "test", sliders: {}, parts: [{ name: "plate", code }] }).pieces);
+  const nine = (d: number) => grams(`return box(60, 80, 5).cut(...[-18, 0, 18].flatMap((x) => [-25, 0, 25].map((y) => cylinder(${d}, 9).move(x, y, -2))));`);
+  const whole = grams("return box(60, 80, 5);"), frame = grams("return box(60, 80, 5).cut(box(40, 60, 9).move(0, 0, -2));");
+  // Counted layer by layer, the way printing apps do, it's 13.5 g. Printed solid it would be 29.8.
+  expect(Math.abs(whole / 13.5 - 1)).toBeLessThan(0.05);
+  expect(nine(4)).toBeGreaterThan(whole);
+  expect(nine(16)).toBeLessThan(whole * 0.85);
+  expect(frame).toBeLessThan(nine(16));
 });
 
 test("sharp corners and rounded tips don't count as thin walls", () => {

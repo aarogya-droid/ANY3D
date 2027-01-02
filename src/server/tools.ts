@@ -2,7 +2,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import viewHtml from "../../dist/view/index.html";
-import { fixFor, wasted } from "../engine/checks.ts";
+import { fixFor, plasticFor, wasted } from "../engine/checks.ts";
 import { PALETTE, type Built, type Model, type Piece } from "../engine/engine.ts";
 import { toBase64 } from "../engine/files.ts";
 import { LIBRARY_GUIDE } from "../engine/library.ts";
@@ -41,9 +41,16 @@ ${LIBRARY_GUIDE}`;
 const EDIT = `Changes a model and shows the new version. Send only the parts that change: every other part stays exactly as it is. Parts attached to a changed part may need to move, so send those too and say so.
 If the person says "this", "here" or "this part", or you haven't seen the current code, call get_model first. It tells you which part and spot they tapped, and what they changed by hand.
 
-A part can have steps: changes made by hand in the editor, such as a hole or a rounded edge. They run in order after the part's code, and stay when you change the code. You can use them too, and they're the best way to work on an edge or face the person tapped. To add, change or take away steps, send the part's whole new list. "at" and "edges" say where on the part: from 0 to 1 along its box on x, y and z.`;
+A part can have steps: changes made by hand in the editor, such as a hole or a rounded edge. They run in order after the part's code, and stay when you change the code. You can use them too, and they're the best way to work on an edge or face the person tapped. To add, change or take away steps, send the part's whole new list. "at" and "edges" say where on the part: from 0 to 1 along its box on x, y and z.
 
-const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, and which part and spot the person tapped in the 3D view.`;
+When the person wants to use less plastic, filament or material: a print is a solid skin about 0.8 mm thick around an inside that's mostly air, so plastic goes by how much surface there is, not by how solid it looks. What saves, best first:
+- Wide openings right through flat areas that carry nothing, leaving a frame. One big opening saves more than many small ones. Holes narrower than the slab is thick save nothing or even cost plastic, because each gets its own wall. So if they ask for holes, make them wide and say why.
+- A smaller size, where that still does the job.
+- Thinner slabs: 2.4 mm, or 4 where they carry weight.
+- Hollowing out blocks more than 40 mm thick. In smaller ones it saves little.
+Leave what holds, carries or closes something, and keep it steady. In a wall that stands upright while it prints, an opening wider than 10 mm has to come to a point at the end that's printed last, or it gets supports, which cost plastic too. The results say which way up it prints. Every result says how much plastic the print takes, and took before. Tell the person both numbers, claim no saving they don't show, and take back a change that saved nothing.`;
+
+const GET = `Reads a model: its parts' code and hand-made steps, sliders, check results, how much plastic it takes, and which part and spot the person tapped in the 3D view.`;
 
 const PROJECTS = `Shows the person their saved 3D projects and folders, and lists them for you. Use it when they want to see, find, open or sort earlier models. To open one in the editor yourself, call edit_model with its model_id and no changes.`;
 
@@ -56,7 +63,7 @@ export const say = (text: string, more: Partial<Result> = {}): Result => ({ cont
 const tell = (text: string, data: Record<string, unknown>): Result => say(text, { structuredContent: { report: text, ...data } });
 
 export function makeServer(env: Env, person: string, origin: string): McpServer {
-  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.5" });
+  const server = new McpServer({ name: "any3d", title: "ANY3D", version: "0.3.6" });
   const forClaude = { ui: { resourceUri: VIEW } };
 
   registerAppResource(server, "3D editor", VIEW, { description: "Shows a model so people can turn it, change it by hand and download it, and shows their projects" }, async () => ({
@@ -109,7 +116,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     remember(before.id, version, built);
     const now = store.outcomeOf(built), solved = [...before.outcome.failed, ...(before.outcome.helped ?? [])].filter((problem) => ![...now.failed, ...now.helped!].some((other) => other.split(" ")[1] === problem.split(" ")[1]));
     const changes = [solved.length && `Solved since version ${before.version}: ${solved.map((problem) => problem.split(" ")[1]).join(", ")}.`, kept.length && `Exactly as before: ${kept.join(", ")}.`, moved.length && `Also changed, because of a slider or a part cut out of it: ${moved.map((part) => part.name).join(", ")}.`].filter(Boolean).join(" ");
-    return report(before.id, version, model, built, changes);
+    return report(before.id, version, model, built, changes, await plasticOf(before));
   }));
 
   registerAppTool(server, "get_model", {
@@ -119,8 +126,8 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: {},
   }, ({ model_id, version }) => answer(async () => {
-    const saved = await store.load(env.DB, person, model_id, version);
-    return say(`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.\n${tapped(saved)}\n${JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })}`);
+    const saved = await store.load(env.DB, person, model_id, version), plastic = await plasticOf(saved);
+    return say(`${saved.model.name}, version ${saved.version} of ${saved.newest}. Checks: ${saved.outcome.failed.join(", ") || "all passed"}.${plastic === undefined ? "" : ` Plastic when printed: about ${plastic} g.`}\n${tapped(saved)}\n${JSON.stringify({ sliders: saved.model.sliders, parts: saved.model.parts })}`);
   }));
 
   registerAppTool(server, "open_projects", {
@@ -214,8 +221,15 @@ function sideDown({ up }: Piece): string {
   return up[2] === 1 ? "" : ` (its ${up[axis]! > 0 ? "-" : "+"}${"xyz"[axis]} side on the bed)`;
 }
 
-/** What Claude gets back: check results in words, and pictures. */
-function report(id: string, version: number, model: Model, built: Built, changes = ""): Result {
+/**
+ * How much plastic a saved version takes, in grams. Ones from before 0.3.6 don't say, so those are built
+ * again. If one can't be built any more, it still has to open and change, so then it's left out.
+ */
+const plasticOf = async ({ id, version, model, outcome }: store.Saved): Promise<number | undefined> =>
+  outcome.plastic ?? builtVersion(id, version, model).then((built) => plasticFor(built.pieces), () => undefined);
+
+/** What Claude gets back: check results in words, and pictures. `was` is the plastic it took before this change. */
+function report(id: string, version: number, model: Model, built: Built, changes = "", was?: number): Result {
   // Each part gets its own colour here, so Claude can tell them apart even when they'll print in one.
   const picture = renderViews(built.mesh, model.parts.map((part, i) => part.color ?? PALETTE[i % PALETTE.length]!));
   // Pieces that are alike, such as four legs, often have the same problem. That's told once.
@@ -230,9 +244,10 @@ function report(id: string, version: number, model: Model, built: Built, changes
   const verdict = `The critic says: ${{ pass: helped ? "it prints, with the supports we added." : "it prints well as it is.", warn: "it can be printed, but fix the warnings first.", fail: "it is NOT printable yet." }[built.result]}`;
   const sizes = built.pieces.map((piece) => `${built.pieces.length > 1 ? `${piece.name}: ` : ""}${piece.size.map((v) => Math.round(v * 10) / 10).join(" x ")} mm, printed ${piece.pose}${sideDown(piece)}`).join("; ");
   const turned = built.pieces.some((piece) => sideDown(piece)) ? " The download is already turned that way, so nobody has to turn it." : "";
+  const plastic = `Plastic when printed: about ${plasticFor(built.pieces)} g${was === undefined ? "" : `, and about ${was} g before this change`}.${helped ? ` That includes ${wasted(built.pieces)} g for what we added, which gets thrown away.` : ""}`;
   const steps = built.parts.flatMap((part, i) => part.remarks.map(({ step, skipped, text }) => `Note: step ${step + 1} on ${part.name} (${stepName(model.parts[i]!.steps![step]!)}) ${skipped ? "was left out" : "was adjusted"}: ${text}`));
   // Notes come right after the verdict: under "it prints well" and everything else, Claude passes over them.
-  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, changes, ...list, helped && `What we added takes about ${wasted(built.pieces)} g of extra plastic, which gets thrown away.`, ...steps, `Pictures: ${picture.caption}.`];
+  const text = [`${model.name}, model_id ${id}, version ${version}. ${verdict}`, ...built.notes.map((note) => `Note: ${note}`), `Size: ${sizes}.${turned}`, plastic, changes, ...list, ...steps, `Pictures: ${picture.caption}.`];
   const told = tell(text.filter(Boolean).join("\n"), { model_id: id, version });
   return { ...told, content: [...told.content, { type: "image", data: toBase64(picture.png), mimeType: "image/png" }] };
 }

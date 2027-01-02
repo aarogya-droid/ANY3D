@@ -19,6 +19,7 @@ Use a chat without a folder attached, or the 3D view won't show. Each design use
 
 - **Change it:** say what you want different, tap a part and say it, or use the tools in the 3D view.
 - **Check it:** every design is checked for printing, and Baldwin fixes what it finds.
+- **Use less plastic:** ask for it, and Baldwin changes the design and says about how much that saves. **Weight** in the 3D view shows about how much plastic a print takes.
 - **Price:** the **Price** button shows what [Slant 3D](https://www.slant3d.com) would charge to print it, before shipping. Nothing can be ordered here.
 - **Download:** 3MF or STL, to print yourself or send to any print shop.
 

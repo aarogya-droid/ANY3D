@@ -115,6 +115,18 @@ test("supports are added, shown and downloaded, and can be left out", async () =
   expect((await call("get_mesh", { model_id: plain.data.model_id, version: 1, chunk: 0, what: "supports" })).text).toContain("no supports");
 });
 
+test("Claude hears how much plastic a model takes, and took before a change", async () => {
+  const grams = (text: string) => [...text.matchAll(/about ([\d.]+) g/g)].map(([, g]) => Number(g));
+  const made = await call("make_model", { name: "Plate", parts: [{ name: "plate", code: "return box(60, 80, 5);" }] }), { model_id } = made.data, [whole, ...more] = grams(made.text);
+  expect(more).toEqual([]);
+  expect((await call("get_model", { model_id })).text).toContain(`Plastic when printed: about ${whole} g.`);
+  const [less, before] = grams((await call("edit_model", { model_id, parts: [{ name: "plate", code: "return box(60, 80, 5).cut(box(40, 60, 9).move(0, 0, -2));" }] })).text);
+  expect(before).toBe(whole);
+  expect(less).toBeLessThan(whole! * 0.7);
+  // The 3D view shows people the same number.
+  expect(Math.round((await call("open_view", { model_id })).data.pieces[0].plastic * 10) / 10).toBe(less);
+});
+
 /** Makes one change with the editor's tools. */
 const byHand = (model_id: string, version: number, change: Record<string, unknown>) => call("edit_by_hand", { model_id, version, change });
 const block = async (name = "Block") => (await call("make_model", { name, parts: [{ name: "block", code: "return box(40, 30, 20);" }] })).data.model_id as string;

@@ -1,7 +1,7 @@
 import type { Manifold, ManifoldToplevel } from "manifold-3d";
 import type { QuickJSWASMModule } from "quickjs-emscripten-core";
 import { Builder } from "./build.ts";
-import { checkPiece, choosePose, footing, steady, type Check, type Pose, type Result } from "./checks.ts";
+import { checkPiece, choosePose, footing, plasticIn, steady, type Check, type Pose, type Result } from "./checks.ts";
 import { applyStep } from "./apply.ts";
 import { apart, fits, type Place } from "./critic.ts";
 import { watchPart, type Look, type Watched } from "./live.ts";
@@ -27,8 +27,8 @@ export interface Model { name: string; sliders: Record<string, Slider>; parts: P
 export interface Mesh { positions: Float32Array; triangles: Uint32Array; owner: Uint16Array }
 /** Supports and a rim that hold something while it prints: in printing position, and where they are around the model itself. */
 export interface Extra { print: Mesh; shown: Mesh; volume: number }
-/** `up` is the way the printer builds it, seen from the model. */
-export interface Piece { name: string; parts: string[]; pose: string; up: Vec3; checks: Check[]; size: [number, number, number]; volume: number; print: Mesh; extra: Extra | null }
+/** `up` is the way the printer builds it, seen from the model. `plastic` is about how many grams it takes, without what we add. */
+export interface Piece { name: string; parts: string[]; pose: string; up: Vec3; checks: Check[]; size: [number, number, number]; volume: number; plastic: number; print: Mesh; extra: Extra | null }
 export interface Built {
   mesh: Mesh;
   parts: { name: string; color: string; fingerprint: string; print: Mesh; extra: Extra | null; box: Box; remarks: Remark[] }[];
@@ -108,6 +108,7 @@ export class Engine {
           checks: checkPiece(builder, fused, pose, ready, help, nameOf, place, posed),
           size: box.max.map((v, i) => v - box.min[i]!) as [number, number, number],
           volume: ready.volume(),
+          plastic: plasticIn(ready),
           print: toMesh(ready, ownerOf),
           extra,
         };

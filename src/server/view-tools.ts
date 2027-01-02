@@ -40,7 +40,7 @@ export function addViewTools(server: McpServer, view: string, env: Env, person: 
       name: model.name, folder: saved.folder, selected: model.parts.some((part) => part.name === saved.selected) ? saved.selected : null, sliders: model.sliders,
       parts: built.parts.map(({ name, color, box, remarks }, i) => ({ name, color, box, remarks, piece: model.parts[i]!.piece ?? "main", steps: model.parts[i]!.steps ?? [] })),
       result: built.result,
-      pieces: built.pieces.map((piece) => ({ name: piece.name, parts: piece.parts, size: piece.size, volume: piece.volume, pose: piece.pose, up: piece.up, extra: piece.extra?.volume ?? 0, checks: piece.checks.map((check) => ({ id: check.id, result: check.result, helped: !!check.helped, text: inPlainWords(check) })) })),
+      pieces: built.pieces.map((piece) => ({ name: piece.name, parts: piece.parts, size: piece.size, volume: piece.volume, plastic: piece.plastic, pose: piece.pose, up: piece.up, extra: piece.extra?.volume ?? 0, checks: piece.checks.map((check) => ({ id: check.id, result: check.result, helped: !!check.helped, text: inPlainWords(check) })) })),
       history,
       mesh: mesh.slice(0, CHUNK), chunks: Math.ceil(mesh.length / CHUNK),
     };
