@@ -11,6 +11,7 @@ import { opensFiles } from "../engine/opened.ts";
 import { renderViews } from "../engine/render.ts";
 import { ModelError } from "../engine/sandbox.ts";
 import { stepName } from "../engine/steps.ts";
+import type { Box } from "../engine/vec.ts";
 import { refuseBlocked } from "./blocked.ts";
 import { buildModel, builtVersion, remember } from "./builds.ts";
 import { makeFile } from "./download.ts";
@@ -48,7 +49,7 @@ A part can have steps: changes made by hand in the editor, such as a hole or a r
 
 When the person wants to use less plastic, filament or material: a print is a solid skin about 0.8 mm thick around an inside that's mostly air, so plastic goes by how much surface there is, not by how solid it looks. What saves, best first:
 - Wide openings right through flat areas that carry nothing, leaving a frame. One big opening saves more than many small ones. Holes narrower than the slab is thick save nothing or even cost plastic, because each gets its own wall. So if they ask for holes, make them wide and say why.
-- A "lighten" step, where a flat wall has to stay stiff. It cuts a honeycomb through the wall behind a face, clear of edges, screw holes and the parts joined to it. It saves less than one opening would: with 14 mm holes about half as much in a 2.4 mm wall, and a fifth in a 10 mm one. Holes up to 14 mm wide need no supports whichever way up it prints. Wider ones save more, but may need supports in a wall that prints upright.
+- A "lighten" step, where a flat wall has to stay stiff. It cuts a honeycomb through the wall behind a face, clear of edges, screw holes and the parts joined to it. Start with size 14, wall 3 and rim 4. It saves less than one opening would: with 14 mm holes about half as much in a 2.4 mm wall, and a fifth in a 10 mm one. Holes up to 14 mm wide need no supports whichever way up it prints. Wider ones save more, but may need supports in a wall that prints upright.
 - A smaller size, where that still does the job.
 - Thinner slabs: 2.4 mm, or 4 where they carry weight.
 - Hollowing out blocks more than 40 mm thick. In smaller ones it saves little.
@@ -140,7 +141,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
     if (!fromFile.length) return say(words.join("\n"));
     // The code says nothing about a shape that came from a file, so Claude gets to see it.
     const built = await builtVersion(env.DB, saved.id, saved.version, saved.model), picture = pictureOf(saved.model, built);
-    const told = say([...words, ...fromFile.slice(0, 6).map((i) => facesOf(built, i)), `Pictures: ${picture.caption}.`].join("\n"));
+    const told = say([...words, facesOf(built, fromFile), `Pictures: ${picture.caption}.`].join("\n"));
     return { ...told, content: [...told.content, picture.image] };
   }));
 
@@ -211,7 +212,7 @@ export function makeServer(env: Env, person: string, origin: string): McpServer 
       _meta: forClaude,
     }, ({ path }) => answer(async () => {
       const { name, bytes } = readFile(path), { saved, notes } = await openFile(env.DB, person, name, bytes), built = await builtVersion(env.DB, saved.id, saved.version, saved.model);
-      return report(saved.id, saved.version, saved.model, built, [...notes.map((note) => `Note: ${note}`), ...built.parts.slice(0, 6).map((_, i) => facesOf(built, i))].join("\n"));
+      return report(saved.id, saved.version, saved.model, built, [...notes.map((note) => `Note: ${note}`), facesOf(built, [...built.parts.keys()])].join("\n"));
     }));
   }
 
@@ -262,11 +263,22 @@ function pictureOf(model: Model, built: Built) {
   return { caption, image: { type: "image" as const, data: toBase64(png), mimeType: "image/png" } };
 }
 
-/** Where the big flat faces of a part are, for shapes that came from a file. */
-function facesOf(built: Built, i: number): string {
-  const { name, box } = built.parts[i]!, mm = (v: number) => Math.round(v * 10) / 10 + 0, span = ({ min, max }: typeof box) => ["x", "y", "z"].map((axis, k) => (max[k]! - min[k]! < 0.05 ? `${axis} ${mm(min[k]!)}` : `${axis} ${mm(min[k]!)} to ${mm(max[k]!)}`)).join(", ");
-  const faces = bigFaces(built.mesh, i, box, 10).map((face) => `- ${Math.round(face.area)} square mm at ${span(face.box)}${face.thick ? `, with ${mm(face.thick)} mm of plastic behind it` : ""}. on: ${JSON.stringify(face.on)}`);
-  return [`The part ${name} fills ${span(box)}, in mm. ${faces.length ? 'Its biggest flat faces, with the "on" a step needs:' : "It has no big flat faces."}`, ...faces].join("\n");
+/**
+ * Where the big flat faces of parts are, for shapes that came from a file. In the first try with a shelf bracket,
+ * which lay on its back, Claude took the plate with the screw holes for the shelf and cut into the real one. So it
+ * hears which faces have holes, and that a file may lie differently.
+ */
+function facesOf(built: Built, parts: number[]): string {
+  const mm = (v: number) => Math.round(v * 10) / 10 + 0, both = (least: number, most: number) => (mm(least) === mm(most) ? `${mm(most)}` : `${mm(least)} to ${mm(most)}`);
+  const span = ({ min, max }: Box) => ["x", "y", "z"].map((axis, k) => `${axis} ${max[k]! - min[k]! < 0.05 ? mm(min[k]!) : both(min[k]!, max[k]!)}`).join(", ");
+  const lists = parts.slice(0, 6).map((i) => {
+    const { name, box } = built.parts[i]!, faces = bigFaces(built.mesh, i, box, 10).map(({ area, box, thick, holes, on }) => {
+      const has = [thick && `${mm(thick)} mm of plastic behind it`, holes.length && `${holes.length === 1 ? "a hole" : `${holes.length} holes`} ${both(holes.at(-1)!, holes[0]!)} mm wide in it`].filter(Boolean).join(" and ");
+      return `- ${Math.round(area)} square mm at ${span(box)}${has && `, with ${has}`}. on: ${JSON.stringify(on)}`;
+    });
+    return [`The part ${name} fills ${span(box)}, in mm. ${faces.length ? 'Its biggest flat faces, with the "on" a step needs:' : "It has no big flat faces."}`, ...faces].join("\n");
+  });
+  return [...lists, "A file may lie the way it prints, not the way it's used. So before you weaken anything, work out from its shape and holes how it's used. A plate with screw holes gets fixed to something, for example, and what sticks out from it carries the weight. Tell the person what you took it for."].join("\n");
 }
 
 /** What Claude gets back: check results in words, and pictures. `was` is the plastic it took before this change. */

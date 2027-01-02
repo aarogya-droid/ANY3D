@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { startLocal } from "../scripts/local-server.ts";
 import { fromBase64, toBase64, unpackMesh } from "../src/engine/files.ts";
+import { defaults, toolNamed } from "../src/view/tools.ts";
 import { connect } from "./connect.ts";
 import { diceBox, headphoneHook } from "./models.ts";
 
@@ -47,6 +48,9 @@ test.each(["legacy", { pin: "2026-07-28" }] as const)("Claude finds the tools (p
   const forClaude = tools.filter((tool) => !(tool._meta?.ui as any)?.visibility).map((tool) => tool.name);
   // No save_files here: online there's no folder to save into.
   expect(forClaude).toEqual(["make_model", "edit_model", "get_model", "open_projects", "organize_project", "print_price"]);
+  // Claude starts a honeycomb with the same numbers as the editor.
+  const { size, wall, rim } = defaults(toolNamed("lighten"));
+  expect(tools.find((tool) => tool.name === "edit_model")!.description).toContain(`Start with size ${size}, wall ${wall} and rim ${rim}.`);
   for (const tool of tools) {
     expect(tool.title, tool.name).toBeTruthy();
     expect(tool.annotations?.readOnlyHint, tool.name).toBeTypeOf("boolean");
@@ -106,7 +110,8 @@ test("open a file, look at it, make it lighter, and only its owner can", async (
   const seen = await call("get_model", { model_id });
   expect(seen.image).toBeTruthy();
   expect(seen.text).toContain("my plate, version 1 of 1");
-  const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
+  expect(seen.text).toContain("A file may lie the way it prints, not the way it's used.");
+  const on = JSON.parse(/5972 square mm at [^\n]*z 0, with 5 mm of plastic behind it and a hole 6 mm wide in it\. on: (.*)/.exec(seen.text)![1]!), code = `opened("${/opened\(\\"(\w+)\\"\)/.exec(seen.text)![1]}")`;
 
   const lighter = await call("edit_model", { model_id, parts: [{ name: "my plate", steps: [{ kind: "lighten", on, size: 20, wall: 3, rim: 4 }] }] });
   const [, now, before] = /about ([\d.]+) g, and about ([\d.]+) g before this change/.exec(lighter.text)!;
